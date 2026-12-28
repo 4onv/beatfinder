@@ -1,0 +1,72 @@
+from pathlib import Path
+
+import pytest
+
+from core.parser import parse_name
+from core.scanner import Beat
+from core.search import Query, parse_bpm_input, search
+
+
+def make_beats(*stems):
+    return [Beat(Path(f"{stem}.mp3"), stem, "Beats", *parse_name(stem)) for stem in stems]
+
+
+def found(beats, name="", bpm=None, key=None):
+    return [beat.name for beat in search(beats, Query(name, bpm, key))]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("", None), ("  ", None), ("140", (140, 140)), (" 140 ", (140, 140)), ("130-150", (130, 150)),
+    ("130 – 150", (130, 150)), ("150-130", (130, 150)),
+])
+def test_parse_bpm_input(text, expected):
+    assert parse_bpm_input(text) == expected
+
+
+@pytest.mark.parametrize("text", ["abc", "130-", "-", "1-2-3"])
+def test_invalid_bpm_input(text):
+    with pytest.raises(ValueError):
+        parse_bpm_input(text)
+
+
+@pytest.mark.parametrize("name", ["was", "WAS", "wasgeht", "geht was"])
+def test_name_search(name):
+    beats = make_beats("was geht 140bpm gmin", "Gameboy 160bpm bmin")
+    assert found(beats, name) == ["was geht 140bpm gmin"]
+
+
+def test_every_word_must_match():
+    assert found(make_beats("was geht 140bpm gmin"), "was gameboy") == []
+
+
+def test_name_search_ignores_apostrophe():
+    beats = make_beats("pi'erre type beat 165bpm fmin")
+    assert found(beats, "pierre") == ["pi'erre type beat 165bpm fmin"]
+
+
+def test_bpm_range_includes_both_ends():
+    beats = make_beats("a 129bpm", "b 130bpm", "c 150bpm", "d 151bpm")
+    assert found(beats, bpm=(130, 150)) == ["b 130bpm", "c 150bpm"]
+
+
+def test_bpm_and_key_must_both_match():
+    beats = make_beats("a 140bpm gmin", "b 140bpm fmin", "c 90bpm gmin")
+    assert found(beats, bpm=(140, 140), key="gmin") == ["a 140bpm gmin"]
+
+
+def test_beat_without_values_only_matches_by_name():
+    beats = make_beats("Euro Million")
+    assert found(beats, "euro") == ["Euro Million"]
+    assert found(beats, "euro", bpm=(1, 999)) == []
+    assert found(beats, "euro", key="gmin") == []
+
+
+@pytest.mark.parametrize("name", ["", "  ", "!!!"])
+def test_empty_query_finds_nothing(name):
+    assert Query(name, None, None).is_empty is True
+    assert found(make_beats("a 140bpm gmin"), name) == []
+
+
+def test_symbols_beside_other_filters_are_ignored():
+    assert Query("!!!", (140, 140), None).is_empty is False
+    assert found(make_beats("a 140bpm gmin"), "!!!", bpm=(140, 140)) == ["a 140bpm gmin"]

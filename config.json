@@ -1,0 +1,27 @@
+{
+  "search_folders": [
+    "Beats",
+    "Collabs",
+    "Public"
+  ],
+  "exclude_folders": [
+    ".scrapbook",
+    ".speedrun",
+    "Akai Beats",
+    "FL25 Beats",
+    "Type Beats",
+    "Backup",
+    "Audio",
+    "Samples",
+    "Stem*",
+    "Vocal Stems",
+    "Mixing",
+    "Recorded"
+  ],
+  "extensions": [
+    "mp3",
+    "wav",
+    "flac",
+    "ogg"
+  ]
+}
