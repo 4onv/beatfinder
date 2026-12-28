@@ -45,7 +45,7 @@ class Preview:
             try:
                 self._mixer.init()
             except pygame.error as error:
-                raise PreviewError("Kein Audiogerät gefunden.") from error
+                raise PreviewError("No audio device found.") from error
             self._sdl_mixer = _load_sdl_mixer()
         self.stop()
         try:
@@ -54,7 +54,7 @@ class Preview:
             self._mixer.music.play()
         except (pygame.error, OSError) as error:
             self.stop()
-            raise PreviewError(f"Diese Datei lässt sich nicht abspielen:\n{path.name}") from error
+            raise PreviewError(f"This file cannot be played:\n{path.name}") from error
 
     def stop(self) -> None:
         if self._is_ready():

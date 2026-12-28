@@ -180,3 +180,6 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Every user has their own settings, Beatfinder creates this file
+config.json

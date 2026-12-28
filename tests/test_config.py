@@ -1,16 +1,14 @@
 import json
-from pathlib import Path
 
 import pytest
 
-from core.config import ConfigError, load_config
+from core.config import ConfigError, load_config, remember_beats_folder
 
 DEFAULTS = {
-    "search_folders": ["Beats", "Collabs", "Public"],
-    "exclude_folders": [
-        ".scrapbook", ".speedrun", "Akai Beats", "FL25 Beats", "Type Beats",
-        "Backup", "Audio", "Samples", "Stem*", "Vocal Stems", "Mixing", "Recorded",
-    ],
+    "beats_folder": "",
+    "beats_drive": "",
+    "search_folders": [],
+    "exclude_folders": ["Backup", "Samples", "Stem*", "Vocal Stems", "Recorded"],
     "extensions": ["mp3", "wav", "flac", "ogg"],
 }
 
@@ -28,16 +26,11 @@ def test_missing_file_creates_default(tmp_path):
     assert config.exclude_folders == DEFAULTS["exclude_folders"]
 
 
-def test_shipped_config_matches_defaults():
-    shipped = Path(__file__).parent.parent / "config.json"
-    assert json.loads(shipped.read_text(encoding="utf-8")) == DEFAULTS
-
-
 def test_broken_json_names_line_and_keeps_file(tmp_path):
     path = tmp_path / "config.json"
     broken = '{\n  "search_folders": ["Beats"],\n  "extensions" ["mp3"]\n}\n'
     path.write_text(broken, encoding="utf-8")
-    with pytest.raises(ConfigError, match="Zeile 3"):
+    with pytest.raises(ConfigError, match="line 3"):
         load_config(path)
     assert path.read_text(encoding="utf-8") == broken
 
@@ -51,7 +44,7 @@ def test_missing_key_uses_default(tmp_path):
     assert config.extensions == DEFAULTS["extensions"]
 
 
-@pytest.mark.parametrize("content", ['["Beats"]', '{"search_folders": "Beats"}', '{"extensions": [1]}'])
+@pytest.mark.parametrize("content", ['["Beats"]', '{"search_folders": "Beats"}', '{"extensions": [1]}', '{"beats_folder": ["F:/"]}'])
 def test_wrong_structure_is_a_config_error(tmp_path, content):
     path = tmp_path / "config.json"
     path.write_text(content, encoding="utf-8")
@@ -70,3 +63,26 @@ def test_extensions_accept_dot_and_uppercase(tmp_path):
     path = tmp_path / "config.json"
     path.write_text('{"extensions": [".MP3", "wav"]}', encoding="utf-8")
     assert load_config(path).extensions == ["mp3", "wav"]
+
+
+def test_remembering_the_folder_keeps_the_other_settings(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"search_folders": ["Größe"], "note": "mine"}', encoding="utf-8")
+    remember_beats_folder(path, tmp_path / "Beats", "1234-ABCD")
+    config = load_config(path)
+    assert (config.beats_folder, config.beats_drive) == ((tmp_path / "Beats").as_posix(), "1234-ABCD")
+    assert config.search_folders == ["Größe"]
+    assert json.loads(path.read_text(encoding="utf-8"))["note"] == "mine"
+
+
+def test_remembering_the_folder_never_overwrites_a_broken_file(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        remember_beats_folder(path, tmp_path, "")
+    assert path.read_text(encoding="utf-8") == "{"
+
+
+def test_folder_without_write_access_is_a_config_error(tmp_path):
+    with pytest.raises(ConfigError, match="Move Beatfinder"):
+        load_config(tmp_path / "missing" / "config.json")

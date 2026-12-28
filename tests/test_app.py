@@ -1,3 +1,4 @@
+import json
 import time
 import tkinter as tk
 
@@ -96,11 +97,9 @@ def wait(app, condition, seconds=3):
         time.sleep(0.005)
 
 
-def settle(app, seconds=0.35):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        app.window.update()
-        time.sleep(0.005)
+def settle(app):
+    wait(app, lambda: app.search_job is None)
+    app.window.update()
 
 
 def rows(app):
@@ -123,22 +122,22 @@ def press(app, key):
 
 def test_starts_empty_with_hint_and_count(app):
     assert rows(app) == []
-    assert app.status.get() == "Gib einen Namen, BPM oder Key ein."
-    assert app.scan_status.get() == "3 Beats geladen"
+    assert app.status.get() == "Enter a name, BPM or key."
+    assert app.scan_status.get() == "3 beats loaded"
 
 
 def test_typing_filters_the_list(app):
     find(app, "was")
     assert rows(app) == ["was geht 140bpm gmin", "was geht 140bpm gmin_2"]
-    assert app.status.get() == "2 Treffer"
+    assert app.status.get() == "2 matches"
     find(app, "was", key="bmin")
     assert rows(app) == []
-    assert app.status.get() == "Kein Beat gefunden."
+    assert app.status.get() == "No beat found."
 
 
 def test_invalid_bpm_shows_hint(app, errors):
     find(app, bpm="130-")
-    assert app.status.get() == "BPM bitte als 140 oder 130-150 eingeben."
+    assert app.status.get() == "Enter the BPM as 140 or 130-150."
     assert errors == []
 
 
@@ -182,9 +181,9 @@ def test_narrowing_the_search_keeps_the_playing_beat_selected(app):
 
 def test_preview_error_is_shown(app, errors):
     find(app, "gameboy")
-    app.preview.error = PreviewError("Kein Audiogerät gefunden.")
+    app.preview.error = PreviewError("No audio device found.")
     press(app, "<space>")
-    assert errors == ["Kein Audiogerät gefunden."]
+    assert errors == ["No audio device found."]
     assert app.window.winfo_exists()
 
 
@@ -192,14 +191,14 @@ def test_rescan_reads_config_again(app, stick):
     (stick / "config.json").write_text('{"search_folders": ["Beats", "Collabs"], "exclude_folders": ["Gameboy*"]}', encoding="utf-8")
     app.rescan()
     wait(app, lambda: not app.scanning)
-    assert app.scan_status.get() == "2 Beats geladen · Nicht gefunden: Collabs"
+    assert app.scan_status.get() == "2 beats loaded · Not found: Collabs"
 
 
 def test_broken_config_on_rescan_keeps_beats_and_window(app, stick, errors):
     (stick / "config.json").write_text("{", encoding="utf-8")
     app.rescan()
     wait(app, lambda: not app.scanning)
-    assert "Zeile 1" in errors[0]
+    assert "line 1" in errors[0]
     find(app, "gameboy")
     assert rows(app) == ["Gameboy 160bpm bmin"]
 
@@ -266,7 +265,7 @@ def test_playing_beat_can_be_stopped_when_it_is_filtered_out(app):
     assert app.player_title.get() == "Gameboy 160bpm bmin"
     app.play_button.invoke()
     assert app.preview.is_playing is False
-    assert app.player_title.get() == "Kein Beat ausgewählt"
+    assert app.player_title.get() == "No beat selected"
 
 
 def test_player_shows_the_selected_beat(app):
@@ -320,9 +319,8 @@ def test_dragging_jumps_only_on_release(app):
     press(app, "<space>")
     mouse(app, "<ButtonPress-1>", 0.1)
     mouse(app, "<B1-Motion>", 0.75)
-    settle(app)
+    wait(app, lambda: app.elapsed.get() in ("2:29", "2:30"))
     assert app.preview.position == 0
-    assert app.elapsed.get() in ("2:29", "2:30")
     mouse(app, "<B1-Motion>", 1.5)
     mouse(app, "<ButtonRelease-1>", 1.5)
     assert app.preview.position == 200
@@ -354,3 +352,80 @@ def test_unknown_length_is_not_seekable(app):
     mouse(app, "<ButtonRelease-1>", 0.5)
     assert app.preview.position == 0
     assert app.progress.get() == 0
+
+
+@pytest.fixture
+def start(tk_root, tmp_path, errors, opened):
+    """Starts the app like a double-click does, without --root."""
+    apps = []
+
+    def start(config=None):
+        program = tmp_path / "program"
+        program.mkdir(exist_ok=True)
+        if config is not None:
+            (program / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        app = App(tk.Toplevel(tk_root), None, program / "config.json", SilentPreview())
+        apps.append(app)
+        wait(app, lambda: not app.scanning)
+        return app
+
+    yield start
+    for app in apps:
+        if app.window.winfo_exists():
+            app.close()
+
+
+def pick(monkeypatch, folder):
+    monkeypatch.setattr(app_module.filedialog, "askdirectory", lambda **_: str(folder).replace("\\", "/") if folder else "")
+
+
+def test_first_start_asks_for_the_folder_and_remembers_it(start, stick, monkeypatch):
+    app = start()
+    assert app.status.get() == app_module.ASK_FOLDER
+    assert app.choose_button.winfo_manager() == "pack"
+    pick(monkeypatch, stick / "Beats")
+    app.choose_button.invoke()
+    wait(app, lambda: not app.scanning)
+    assert app.scan_status.get() == "3 beats loaded"
+    assert app.status.get() == "Enter a name, BPM or key."
+    assert app.choose_button.winfo_manager() == ""
+    app.close()
+    assert start().scan_status.get() == "3 beats loaded"
+
+
+def test_cancelling_the_folder_dialog_changes_nothing(start, monkeypatch):
+    app = start()
+    before = app.config_path.read_text(encoding="utf-8")
+    pick(monkeypatch, None)
+    app.choose_button.invoke()
+    assert app.scanning is False
+    assert app.status.get() == app_module.ASK_FOLDER
+    assert app.config_path.read_text(encoding="utf-8") == before
+
+
+def test_unplugged_stick_is_explained_and_found_by_rescan(start, tmp_path):
+    stick = tmp_path / "stick"
+    app = start({"beats_folder": stick.as_posix()})
+    assert stick.as_posix() in app.status.get() and "Plug in" in app.status.get()
+    assert app.choose_button.winfo_manager() == "pack"
+    stick.mkdir()
+    (stick / "x 90bpm.mp3").touch()
+    app.rescan()
+    wait(app, lambda: not app.scanning)
+    assert app.scan_status.get() == "1 beat loaded"
+    assert app.choose_button.winfo_manager() == ""
+
+
+def test_folder_without_beats_offers_to_choose_another_one(start, tmp_path):
+    (tmp_path / "empty").mkdir()
+    app = start({"beats_folder": (tmp_path / "empty").as_posix()})
+    assert "No beats found in" in app.status.get()
+    assert app.choose_button.winfo_manager() == "pack"
+
+
+def test_choosing_a_folder_with_a_broken_config_shows_the_error(app, stick, errors, monkeypatch):
+    (stick / "config.json").write_text("{", encoding="utf-8")
+    pick(monkeypatch, stick)
+    app.choose_folder()
+    assert "line 1" in errors[0]
+    assert app.scan_status.get() == "3 beats loaded"

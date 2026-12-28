@@ -5,7 +5,7 @@ from core.scanner import Beat, is_excluded, is_short, scan
 
 
 def make_config(folders=("Beats",), exclude=(), extensions=("mp3", "wav", "flac", "ogg")):
-    return Config(list(folders), list(exclude), list(extensions))
+    return Config(search_folders=list(folders), exclude_folders=list(exclude), extensions=list(extensions))
 
 
 def touch(root, *paths):
@@ -60,6 +60,18 @@ def test_missing_search_folder_is_reported(tmp_path):
     result = scan(tmp_path, make_config(["Beats", "Collabs"]))
     assert result.missing_folders == ["Collabs"]
     assert names(result) == ["x"]
+
+
+def test_no_search_folders_means_everything(tmp_path):
+    touch(tmp_path, "top.mp3", "Trap/x.mp3", "Trap/Backup/old.mp3")
+    result = scan(tmp_path, make_config([], ["Backup"]))
+    assert [(beat.name, beat.folder) for beat in result.beats] == [("top", ""), ("x", "Trap")]
+    assert result.missing_folders == []
+
+
+def test_windows_folders_on_a_drive_are_always_skipped(tmp_path):
+    touch(tmp_path, "$RECYCLE.BIN/S-1-5/$R1.mp3", "System Volume Information/x.mp3", "y.mp3")
+    assert names(scan(tmp_path, make_config([]))) == ["y"]
 
 
 def test_sorted_by_name_ignoring_case(tmp_path):

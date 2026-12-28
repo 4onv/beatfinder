@@ -2,7 +2,7 @@
 
 **Why:** the window looked like a grey file dialog, and nothing showed which beat was playing.
 
-**Goal:** a dark window with a violet accent. Search, shortcuts, German labels and `config.json` stay the same.
+**Goal:** a dark window with a violet accent. Search, shortcuts, labels and `config.json` stay the same.
 
 **Approaches**
 - **Own ttk theme (chosen):** no new dependency, so the `.exe` stays small and starts as fast as before.

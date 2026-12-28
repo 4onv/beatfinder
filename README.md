@@ -1,54 +1,70 @@
 # Beatfinder
 
-Findet Beats auf dem USB-Stick nach Name, BPM und Key, spielt sie vor und zeigt sie im Explorer. Das Programm liest nur, an den Beats wird nichts verändert.
+Finds beats in a folder or on a USB stick by name, BPM and key, plays them and shows them in Explorer. The program only reads, your beats are never changed.
 
-## Starten
+## Getting started
 
-`Beatfinder.exe` und `config.json` liegen zusammen ganz oben auf dem Stick. Doppelklick auf `Beatfinder.exe` genügt. Der erste Start vom Stick dauert ein paar Sekunden, Windows kann bei einer neuen `.exe` einmal nachfragen.
+You need Windows 10 or 11.
 
-## Suchen
+**With `Beatfinder.exe`:** put it in any folder you like, for example on your USB stick, and double-click it. Nothing has to be installed. Windows may ask once whether you want to run a new `.exe`.
 
-Mindestens ein Feld ausfüllen. Mehrere Felder gelten gemeinsam.
+**With the project files:** download the project (on GitHub: `Code` → `Download ZIP`), extract the ZIP and double-click `start_windows.bat`. The first start sets everything up and needs the internet. If Python is missing, it offers to install it.
 
-| Feld | Beispiel | Bedeutung |
+On the first start, Beatfinder asks where your beats are. Choose a folder or a whole USB stick, and that is all.
+
+Beatfinder remembers the drive itself, not its letter. It finds your stick again even if Windows calls it `E:` today and `G:` tomorrow. If the stick is not plugged in, Beatfinder tells you. Plug it in and click `Rescan`.
+
+To choose another folder later, click `Beat folder…` at the bottom right.
+
+## Searching
+
+Fill in at least one field. Several fields apply together.
+
+| Field | Example | Meaning |
 |---|---|---|
-| Name | `was`, `wasgeht`, `geht was` | Ein Teil reicht. Groß/klein, Leerzeichen, Sonderzeichen und Reihenfolge sind egal. |
-| BPM | `140` oder `130-150` | Genau oder von–bis, Grenzen zählen mit. |
-| Key | `f#min` | Aus der Liste wählen. b-Tonarten stehen als Kreuz da (`bbmin` ist `a#min`). |
+| Name | `night`, `nightdrive`, `drive night` | A part is enough. Upper/lower case, spaces, symbols and word order do not matter. |
+| BPM | `140` or `130-150` | Exact or from–to, both ends included. |
+| Key | `f#min` | Choose from the list. Flat keys are shown as sharps (`bbmin` is `a#min`). |
 
-BPM und Key kommen aus dem Dateinamen. Fehlen sie dort, zählt der Name des Ordners, wenn er zum Beat passt.
+BPM and key come from the file name, such as `night drive 140bpm f#min.mp3`. If they are missing there, the folder name counts, as long as it matches the beat.
 
-## Tasten in der Trefferliste
+## Keys in the result list
 
-| Taste | Wirkung |
+| Key | Effect |
 |---|---|
-| Leertaste | Anhören / Stopp |
-| Pfeiltasten | Beat wechseln, eine laufende Vorschau springt mit |
-| Enter oder Doppelklick | Im Explorer zeigen |
+| Space | Play / stop |
+| Arrow keys | Change the beat, a running preview follows |
+| Enter or double-click | Show in Explorer |
 
-Der Balken unten zeigt, wie weit der Beat ist. Ein Klick darauf springt an die Stelle, Ziehen geht auch.
+The bar at the bottom shows how far the beat has played. Click it to jump to a position, or drag it.
 
-## Was nicht angezeigt wird
+## What is not shown
 
-- Ordner aus `exclude_folders`
-- YouTube-Shorts, also Dateien mit `SHORT` in Großbuchstaben (`Destiny_SHORT.mp3`)
-- Doppelte Dateinamen: Gibt es einen Beat als mp3 und wav, erscheint nur die mp3. Die wav liegt im selben Ordner daneben. Derselbe Name in zwei Ordnern erscheint ebenfalls nur einmal.
+- Folders from `exclude_folders`
+- YouTube Shorts, which are files with `SHORT` in capital letters (`Destiny_SHORT.mp3`)
+- Duplicate file names: if a beat exists as mp3 and wav, only the mp3 is listed. The same name in two folders is also listed only once.
 
-## `config.json`
+## Settings in `config.json`
 
-Liegt immer neben `Beatfinder.exe` (oder neben `main.py`). Fehlt sie, wird sie neu angelegt. Nach einer Änderung im Programm auf `Neu scannen` klicken.
+You do not have to change anything here. Beatfinder creates the file on the first start, next to `Beatfinder.exe` (or next to `main.py`). To go back to the default settings, delete it. After a change, click `Rescan`.
 
-- `search_folders`: Ordner, in denen gesucht wird, vom Stick aus gesehen.
-- `exclude_folders`: Unterordner, die übersprungen werden, egal wie tief. Groß/klein, Leer- und Sonderzeichen sind egal: `FL25 Beats` trifft `FL 25 Beats`, aber nicht `FL 25.2 Beats`. Mit `*` am Ende zählt der Anfang: `Stem*` trifft auch `!STEMS LONG GONE`.
-- `extensions`: Dateitypen. Der erste in der Liste gewinnt bei doppelten Namen.
+| Setting | Default | Meaning |
+|---|---|---|
+| `beats_folder`, `beats_drive` | empty | Where your beats are. The `Beat folder…` button sets both. If you change `beats_folder` by hand, set `beats_drive` to `""` and write the path with `/`, such as `D:/Music`. |
+| `search_folders` | `[]` | Search only these folders inside the beat folder, such as `["Beats", "Collabs"]`. Empty means everything. |
+| `exclude_folders` | `Backup`, `Samples`, `Stem*`, `Vocal Stems`, `Recorded` | Subfolders to skip, no matter how deep. Case, spaces and symbols do not matter: `FL25 Beats` matches `FL 25 Beats`, but not `FL 25.2 Beats`. With `*` at the end, the beginning counts: `Stem*` also matches `!STEMS OLD`. |
+| `extensions` | `mp3`, `wav`, `flac`, `ogg` | File types. For duplicate names, the first one in the list wins. |
 
-## Entwickeln
+If `Beatfinder.exe` lies right next to one of the `search_folders`, it searches there without asking.
 
-Braucht Python 3.11 oder neuer.
+## Development
+
+Needs Python 3.11 or newer.
 
 ```
-setup_windows.bat                  Abhängigkeiten installieren
-python -m pytest                   Tests
-python main.py --root F:\          Mit dem Stick starten, ohne etwas darauf zu kopieren
-build_windows.bat                  dist\Beatfinder.exe bauen
+setup_windows.bat                                             Create .venv and install what Beatfinder needs
+.venv\Scripts\python -m pip install -r requirements-dev.txt   Also install the test and build tools
+.venv\Scripts\python -m pytest                                Run the tests
+.venv\Scripts\python main.py --root E:\Beats                  Search another folder without changing config.json
+build_windows.bat                                             Build dist\Beatfinder.exe
 ```
