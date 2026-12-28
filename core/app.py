@@ -4,7 +4,7 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import font, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from core.config import Config, ConfigError, load_config
 from core.explorer import show_in_explorer
@@ -12,6 +12,7 @@ from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
 from core.search import Query, parse_bpm_input, search
+from core.theme import ACCENT_LIGHT, BACKGROUND, HOVER, STRIPE, darken_title_bar, load_theme
 
 TITLE = "Beatfinder"
 SEARCH_DELAY_MS = 50
@@ -22,6 +23,11 @@ PRELOAD_DELAY_MS = 100
 
 HINT_EMPTY = "Gib einen Namen, BPM oder Key ein."
 HINT_BPM = "BPM bitte als 140 oder 130-150 eingeben."
+NOTHING_SELECTED = "Kein Beat ausgewählt"
+
+PLAYING_MARK = "▶"
+ICON_MUSIC = "\uec4f"
+ICON_VOLUME = "\ue767"
 
 
 class App:
@@ -43,6 +49,8 @@ class App:
         self.volume = tk.DoubleVar(window, START_VOLUME)
         self.status = tk.StringVar(window, HINT_EMPTY)
         self.scan_status = tk.StringVar(window)
+        self.player_title = tk.StringVar(window)
+        self.player_details = tk.StringVar(window)
 
         self._build()
         self.preview.set_volume(START_VOLUME)
@@ -56,67 +64,111 @@ class App:
 
     def _build(self) -> None:
         window = self.window
+        theme = load_theme(window)
+        line = theme.line
         window.title(TITLE)
-        line = font.nametofont("TkDefaultFont", root=window).metrics("linespace")
-        window.geometry(f"{line * 56}x{line * 34}")
-        window.minsize(line * 42, line * 18)
-        ttk.Style(window).configure("Treeview", rowheight=round(line * 1.5))
+        window.iconphoto(False, theme.window_icon)
+        window.configure(background=BACKGROUND)
+        window.geometry(f"{line * 60}x{line * 40}")
+        window.minsize(line * 46, line * 25)
+        window.columnconfigure(0, weight=1)
+        window.rowconfigure(2, weight=1)
+        side = round(line * 1.4)
 
-        content = ttk.Frame(window, padding=12)
-        content.pack(fill="both", expand=True)
-        content.columnconfigure(0, weight=1)
-        content.rowconfigure(1, weight=1)
+        header = ttk.Frame(window)
+        header.grid(row=0, column=0, sticky="ew", padx=side, pady=(line, 0))
+        header.columnconfigure(0, weight=1)
+        ttk.Label(header, text=TITLE, style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(header, textvariable=self.scan_status, style="Muted.TLabel").grid(row=0, column=1, sticky="e")
 
-        fields = ttk.Frame(content)
-        fields.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        fields.columnconfigure(1, weight=1)
-        ttk.Label(fields, text="Name").grid(row=0, column=0, padx=(0, 6))
-        self.name_entry = ttk.Entry(fields, textvariable=self.name)
-        self.name_entry.grid(row=0, column=1, sticky="ew")
-        ttk.Label(fields, text="BPM").grid(row=0, column=2, padx=(14, 6))
-        ttk.Entry(fields, textvariable=self.bpm, width=10).grid(row=0, column=3)
-        ttk.Label(fields, text="Key").grid(row=0, column=4, padx=(14, 6))
-        ttk.Combobox(fields, textvariable=self.key, values=["", *KEYS], width=7, state="readonly").grid(row=0, column=5)
-        ttk.Button(fields, text="Leeren", command=self.clear).grid(row=0, column=6, padx=(14, 6))
-        self.rescan_button = ttk.Button(fields, text="Neu scannen", command=self.rescan)
-        self.rescan_button.grid(row=0, column=7)
+        self._build_fields(line).grid(row=1, column=0, sticky="ew", padx=side, pady=(round(line * 0.7), line))
+        self._build_table(line).grid(row=2, column=0, sticky="nsew", padx=side)
 
-        table = ttk.Frame(content)
-        table.grid(row=1, column=0, sticky="nsew")
+        footer = ttk.Frame(window)
+        footer.grid(row=3, column=0, sticky="ew", padx=side, pady=round(line * 0.7))
+        footer.columnconfigure(0, weight=1)
+        self.result_count = ttk.Label(footer, textvariable=self.status, style="Muted.TLabel")
+        self.result_count.grid(row=0, column=0, sticky="w")
+        self.rescan_button = ttk.Button(footer, text="Neu scannen", command=self.rescan)
+        self.rescan_button.grid(row=0, column=1)
+
+        self._build_player(line, side).grid(row=4, column=0, sticky="ew")
+        self._show_hint(True)
+        self._update_player()
+
+    def _build_fields(self, line: int) -> ttk.Frame:
+        fields = ttk.Frame(self.window)
+        fields.columnconfigure(0, weight=1)
+        gap = round(line * 0.6)
+        for column, title in enumerate(("NAME", "BPM", "KEY")):
+            ttk.Label(fields, text=title, style="Caption.TLabel").grid(
+                row=0, column=column, sticky="w", padx=(gap if column else 0, 0), pady=(0, line // 5),
+            )
+        text_font = load_theme(self.window).body
+        self.name_entry = ttk.Entry(fields, textvariable=self.name, font=text_font)
+        self.name_entry.grid(row=1, column=0, sticky="nsew")
+        ttk.Entry(fields, textvariable=self.bpm, width=10, font=text_font).grid(
+            row=1, column=1, sticky="ns", padx=(gap, 0))
+        ttk.Combobox(
+            fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font,
+        ).grid(row=1, column=2, sticky="ns", padx=(gap, 0))
+        ttk.Button(fields, text="Leeren", command=self.clear).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
+        return fields
+
+    def _build_table(self, line: int) -> ttk.Frame:
+        table = ttk.Frame(self.window)
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
-        self.tree = ttk.Treeview(table, columns=("name", "bpm", "key", "folder"), show="headings", selectmode="browse")
+        self.tree = ttk.Treeview(
+            table, columns=("name", "bpm", "key", "folder"), show="tree headings", selectmode="browse",
+        )
+        self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
         for column, title, width, stretch in (
-            ("name", "Name", 22, True), ("bpm", "BPM", 4, False), ("key", "Key", 5, False), ("folder", "Ordner", 22, True),
+            ("name", "NAME", 22, True), ("bpm", "BPM", 4, False), ("key", "KEY", 5, False), ("folder", "ORDNER", 20, True),
         ):
             self.tree.heading(column, text=title, anchor="w")
             self.tree.column(column, width=line * width, minwidth=line * 3, stretch=stretch, anchor="w")
+        # The tag created first wins, so hovering has to come before the stripes.
+        self.tree.tag_configure("playing", foreground=ACCENT_LIGHT)
+        self.tree.tag_configure("hover", background=HOVER)
+        self.tree.tag_configure("odd", background=STRIPE)
         scrollbar = ttk.Scrollbar(table, command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
         scrollbar.grid(row=0, column=1, sticky="ns")
+
+        self.hint = ttk.Frame(self.tree, style="Hint.TFrame")
+        ttk.Label(self.hint, text=ICON_MUSIC, style="HintIcon.TLabel").pack()
+        ttk.Label(self.hint, textvariable=self.status, style="Hint.TLabel").pack(pady=(line // 2, 0))
+
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
-        self.tree.bind("<FocusIn>", lambda _: window.after_idle(self._select_first))
+        self.tree.bind("<FocusIn>", lambda _: self.window.after_idle(self._select_first))
         self.tree.bind("<space>", self._on_space)
         self.tree.bind("<Return>", lambda _: self.open_folder())
         self.tree.bind("<Double-1>", self._on_double_click)
+        self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
+        self.tree.bind("<Leave>", lambda _: self._hover(""))
+        return table
 
-        controls = ttk.Frame(content)
-        controls.grid(row=2, column=0, sticky="ew", pady=(10, 0))
-        controls.columnconfigure(4, weight=1)
-        ttk.Button(controls, text="▶ Anhören", command=self.play).grid(row=0, column=0, padx=(0, 6))
-        ttk.Button(controls, text="■ Stopp", command=self.stop).grid(row=0, column=1)
-        ttk.Label(controls, text="Lautstärke").grid(row=0, column=2, padx=(18, 6))
+    def _build_player(self, line: int, side: int) -> ttk.Frame:
+        player = ttk.Frame(self.window, style="Player.TFrame", padding=(side, round(line * 0.8)))
+        player.columnconfigure(1, weight=1)
+        self.play_button = ttk.Button(player, style="Play.TButton", command=self.toggle)
+        self.play_button.grid(row=0, column=0, rowspan=2)
+        # width=1 keeps a long name from pushing the other controls out of the window.
+        ttk.Label(player, textvariable=self.player_title, style="PlayerTitle.TLabel", width=1).grid(
+            row=0, column=1, sticky="sew", padx=line)
+        ttk.Label(player, textvariable=self.player_details, style="PlayerDetails.TLabel", width=1).grid(
+            row=1, column=1, sticky="new", padx=line)
+        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=0, column=2, rowspan=2)
         ttk.Scale(
-            controls, variable=self.volume, command=lambda value: self.preview.set_volume(float(value)),
-        ).grid(row=0, column=3)
-        ttk.Button(controls, text="Im Explorer zeigen", command=self.open_folder).grid(row=0, column=5)
-
-        footer = ttk.Frame(content)
-        footer.grid(row=3, column=0, sticky="ew", pady=(10, 0))
-        footer.columnconfigure(0, weight=1)
-        ttk.Label(footer, textvariable=self.status).grid(row=0, column=0, sticky="w")
-        ttk.Label(footer, textvariable=self.scan_status).grid(row=0, column=1, sticky="e")
+            player, variable=self.volume, length=line * 7,
+            command=lambda value: self.preview.set_volume(float(value)),
+        ).grid(row=0, column=3, rowspan=2, padx=(line // 2, side))
+        self.folder_button = ttk.Button(
+            player, text="Im Explorer zeigen", style="Player.TButton", command=self.open_folder)
+        self.folder_button.grid(row=0, column=4, rowspan=2)
+        return player
 
     def rescan(self) -> None:
         self.scanning = True
@@ -186,12 +238,48 @@ class App:
         selected = self.selected_beat()
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
-        for beat in beats:
-            row = self.tree.insert("", "end", values=(beat.name, beat.bpm or "", beat.key or "", beat.folder))
+        for index, beat in enumerate(beats):
+            row = self.tree.insert(
+                "", "end", values=(beat.name, beat.bpm or "", beat.key or "", beat.folder), tags=("odd",) if index % 2 else (),
+            )
             self.rows[row] = beat
             if selected and beat.path == selected.path:
                 self._select(row)
         self.status.set(status)
+        self._show_hint(not beats)
+        self._update_player()
+
+    def _show_hint(self, visible: bool) -> None:
+        if visible:
+            self.hint.place(relx=0.5, rely=0.5, anchor="center")
+            self.result_count.grid_remove()
+        else:
+            self.hint.place_forget()
+            self.result_count.grid()
+
+    def _hover(self, row: str) -> None:
+        self._move_tag("hover", row)
+
+    def _move_tag(self, tag: str, row: str) -> None:
+        self.tree.tk.call(self.tree, "tag", "remove", tag)
+        if row:
+            self.tree.tk.call(self.tree, "tag", "add", tag, (row,))
+
+    def _update_player(self) -> None:
+        for row in self.tree.tag_has("playing"):
+            self.tree.item(row, text="")
+        playing_row = next((row for row, beat in self.rows.items() if self.playing and beat.path == self.playing.path), "")
+        self._move_tag("playing", playing_row)
+        if playing_row:
+            self.tree.item(playing_row, text=PLAYING_MARK)
+
+        selected = self.selected_beat()
+        beat = self.playing or selected
+        self.player_title.set(beat.name if beat else NOTHING_SELECTED)
+        details = (f"{beat.bpm} BPM" if beat.bpm else "", beat.key) if beat else ()
+        self.player_details.set(" · ".join(detail for detail in details if detail))
+        self.play_button.state(["!disabled" if beat else "disabled", "selected" if self.playing else "!selected"])
+        self.folder_button.state(["!disabled" if selected else "disabled"])
 
     def _select(self, row: str) -> None:
         self.tree.selection_set(row)
@@ -221,10 +309,18 @@ class App:
         except PreviewError as error:
             self.playing = None
             self._show_error(str(error))
+        self._update_player()
 
     def stop(self) -> None:
         self.preview.stop()
         self.playing = None
+        self._update_player()
+
+    def toggle(self) -> None:
+        if self.preview.is_playing:
+            self.stop()
+        else:
+            self.play()
 
     def open_folder(self) -> None:
         beat = self.selected_beat()
@@ -244,12 +340,11 @@ class App:
         beat = self.selected_beat()
         if beat and self.playing and self.preview.is_playing and beat.path != self.playing.path:
             self.play()
+        else:
+            self._update_player()
 
     def _on_space(self, _) -> str:
-        if self.preview.is_playing:
-            self.stop()
-        else:
-            self.play()
+        self.toggle()
         return "break"
 
     def _on_double_click(self, event: tk.Event) -> None:
@@ -269,7 +364,11 @@ def run(root: Path, config_path: Path) -> None:
     if sys.platform == "win32":
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     window = tk.Tk()
+    window.withdraw()  # otherwise the title bar flashes white
     preview = Preview()
     App(window, root, config_path, preview)
+    window.update_idletasks()
+    darken_title_bar(window)
+    window.deiconify()
     window.after(PRELOAD_DELAY_MS, preview.preload)
     window.mainloop()

@@ -204,3 +204,71 @@ def test_vanished_file_is_reported_instead_of_opened(app, stick, errors, opened)
 def test_close_closes_the_preview(app):
     app.close()
     assert app.preview.closed is True
+
+
+def marked(app):
+    return [app.tree.item(row, "values")[0] for row in app.tree.get_children() if app.tree.tag_has("playing", row)]
+
+
+def test_playing_beat_is_marked_until_it_stops(app):
+    find(app, "was")
+    press(app, "<Home>")
+    press(app, "<space>")
+    assert marked(app) == ["was geht 140bpm gmin"]
+    press(app, "<Down>")
+    assert marked(app) == ["was geht 140bpm gmin_2"]
+    press(app, "<space>")
+    assert marked(app) == []
+
+
+def test_mark_disappears_when_the_beat_ends(app):
+    find(app, "gameboy")
+    press(app, "<space>")
+    app.preview.current = None
+    wait(app, lambda: marked(app) == [])
+    assert app.playing is None
+
+
+def test_mark_survives_a_new_search(app):
+    find(app, "was")
+    app.tree.selection_set(app.tree.get_children()[1])
+    app.play()
+    find(app, "gameboy")
+    assert marked(app) == []
+    find(app, "was")
+    assert marked(app) == ["was geht 140bpm gmin_2"]
+
+
+def test_play_button_toggles_the_preview(app):
+    assert app.play_button.instate(["disabled"])
+    find(app, "gameboy")
+    press(app, "<Home>")
+    app.play_button.invoke()
+    assert app.preview.is_playing is True
+    app.play_button.invoke()
+    assert app.preview.is_playing is False
+
+
+def test_playing_beat_can_be_stopped_when_it_is_filtered_out(app):
+    find(app, "gameboy")
+    press(app, "<space>")
+    find(app, "was")
+    assert app.player_title.get() == "Gameboy 160bpm bmin"
+    app.play_button.invoke()
+    assert app.preview.is_playing is False
+    assert app.player_title.get() == "Kein Beat ausgewählt"
+
+
+def test_player_shows_the_selected_beat(app):
+    find(app, "gameboy")
+    press(app, "<Home>")
+    assert app.player_title.get() == "Gameboy 160bpm bmin"
+    assert app.player_details.get() == "160 BPM · bmin"
+
+
+def test_hint_is_only_shown_without_results(app):
+    assert app.hint.winfo_manager() == "place"
+    find(app, "was")
+    assert app.hint.winfo_manager() == ""
+    find(app, "nothing like this")
+    assert app.hint.winfo_manager() == "place"
