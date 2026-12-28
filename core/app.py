@@ -17,17 +17,22 @@ from core.theme import ACCENT_LIGHT, BACKGROUND, HOVER, STRIPE, darken_title_bar
 TITLE = "Beatfinder"
 SEARCH_DELAY_MS = 50
 QUEUE_POLL_MS = 10
-PREVIEW_POLL_MS = 300
+PREVIEW_POLL_MS = 100
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
 
 HINT_EMPTY = "Gib einen Namen, BPM oder Key ein."
 HINT_BPM = "BPM bitte als 140 oder 130-150 eingeben."
 NOTHING_SELECTED = "Kein Beat ausgewählt"
+NO_TIME = "–:––"
 
 PLAYING_MARK = "▶"
 ICON_MUSIC = "\uec4f"
 ICON_VOLUME = "\ue767"
+
+
+def format_time(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02}"
 
 
 class App:
@@ -39,6 +44,7 @@ class App:
         self.beats: list[Beat] = []
         self.rows: dict[str, Beat] = {}
         self.playing: Beat | None = None
+        self.dragged_to: float | None = None
         self.scanning = False
         self.search_job: str | None = None
         self.scan_results: queue.Queue[ScanResult | OSError] = queue.Queue()
@@ -51,6 +57,9 @@ class App:
         self.scan_status = tk.StringVar(window)
         self.player_title = tk.StringVar(window)
         self.player_details = tk.StringVar(window)
+        self.progress = tk.DoubleVar(window)
+        self.elapsed = tk.StringVar(window, NO_TIME)
+        self.total = tk.StringVar(window, NO_TIME)
 
         self._build()
         self.preview.set_volume(START_VOLUME)
@@ -59,7 +68,7 @@ class App:
         window.protocol("WM_DELETE_WINDOW", self.close)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
-        window.after(PREVIEW_POLL_MS, self._release_finished_preview)
+        window.after(PREVIEW_POLL_MS, self._watch_preview)
         self.scanning = True
 
     def _build(self) -> None:
@@ -70,7 +79,7 @@ class App:
         window.iconphoto(False, theme.window_icon)
         window.configure(background=BACKGROUND)
         window.geometry(f"{line * 60}x{line * 40}")
-        window.minsize(line * 46, line * 25)
+        window.minsize(line * 46, line * 27)
         window.columnconfigure(0, weight=1)
         window.rowconfigure(2, weight=1)
         side = round(line * 1.4)
@@ -153,22 +162,35 @@ class App:
     def _build_player(self, line: int, side: int) -> ttk.Frame:
         player = ttk.Frame(self.window, style="Player.TFrame", padding=(side, round(line * 0.8)))
         player.columnconfigure(1, weight=1)
+        self._build_progress(player, line).grid(row=0, column=0, columnspan=5, sticky="ew", pady=(0, line // 2))
         self.play_button = ttk.Button(player, style="Play.TButton", command=self.toggle)
-        self.play_button.grid(row=0, column=0, rowspan=2)
+        self.play_button.grid(row=1, column=0, rowspan=2)
         # width=1 keeps a long name from pushing the other controls out of the window.
         ttk.Label(player, textvariable=self.player_title, style="PlayerTitle.TLabel", width=1).grid(
-            row=0, column=1, sticky="sew", padx=line)
+            row=1, column=1, sticky="sew", padx=line)
         ttk.Label(player, textvariable=self.player_details, style="PlayerDetails.TLabel", width=1).grid(
-            row=1, column=1, sticky="new", padx=line)
-        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=0, column=2, rowspan=2)
+            row=2, column=1, sticky="new", padx=line)
+        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=1, column=2, rowspan=2)
         ttk.Scale(
             player, variable=self.volume, length=line * 7,
             command=lambda value: self.preview.set_volume(float(value)),
-        ).grid(row=0, column=3, rowspan=2, padx=(line // 2, side))
+        ).grid(row=1, column=3, rowspan=2, padx=(line // 2, side))
         self.folder_button = ttk.Button(
             player, text="Im Explorer zeigen", style="Player.TButton", command=self.open_folder)
-        self.folder_button.grid(row=0, column=4, rowspan=2)
+        self.folder_button.grid(row=1, column=4, rowspan=2)
         return player
+
+    def _build_progress(self, player: ttk.Frame, line: int) -> ttk.Frame:
+        row = ttk.Frame(player, style="Player.TFrame")
+        row.columnconfigure(1, weight=1)
+        ttk.Label(row, textvariable=self.elapsed, style="PlayerDetails.TLabel", width=5).grid(row=0, column=0)
+        self.progress_bar = ttk.Progressbar(row, variable=self.progress, maximum=1)
+        self.progress_bar.grid(row=0, column=1, sticky="ew", padx=(0, line // 2))
+        ttk.Label(row, textvariable=self.total, style="PlayerDetails.TLabel", width=5, anchor="e").grid(row=0, column=2)
+        self.progress_bar.bind("<ButtonPress-1>", self._drag_progress)
+        self.progress_bar.bind("<B1-Motion>", lambda event: self.dragged_to is not None and self._drag_progress(event))
+        self.progress_bar.bind("<ButtonRelease-1>", self._drop_progress)
+        return row
 
     def rescan(self) -> None:
         self.scanning = True
@@ -280,6 +302,32 @@ class App:
         self.player_details.set(" · ".join(detail for detail in details if detail))
         self.play_button.state(["!disabled" if beat else "disabled", "selected" if self.playing else "!selected"])
         self.folder_button.state(["!disabled" if selected else "disabled"])
+        self._update_progress()
+
+    def _update_progress(self) -> None:
+        duration = self.preview.duration if self.playing else 0
+        self.progress_bar.state(["!disabled" if duration else "disabled"])
+        self.progress_bar.configure(cursor="hand2" if duration else "")
+        if not duration:
+            self.progress.set(0)
+            self.elapsed.set(NO_TIME)
+            self.total.set(NO_TIME)
+            return
+        position = self.preview.position if self.dragged_to is None else self.dragged_to * duration
+        self.progress.set(position / duration)
+        self.elapsed.set(format_time(position))
+        self.total.set(format_time(duration))
+
+    def _drag_progress(self, event: tk.Event) -> None:
+        if self.playing and self.preview.duration:
+            self.dragged_to = min(max(event.x / self.progress_bar.winfo_width(), 0), 1)
+            self._update_progress()
+
+    def _drop_progress(self, _) -> None:
+        if self.dragged_to is not None:
+            self.preview.seek(self.dragged_to * self.preview.duration)
+            self.dragged_to = None
+            self._update_progress()
 
     def _select(self, row: str) -> None:
         self.tree.selection_set(row)
@@ -303,6 +351,7 @@ class App:
         beat = self.selected_beat()
         if not beat:
             return
+        self.dragged_to = None
         try:
             self.preview.play(beat.path)
             self.playing = beat
@@ -314,6 +363,7 @@ class App:
     def stop(self) -> None:
         self.preview.stop()
         self.playing = None
+        self.dragged_to = None
         self._update_player()
 
     def toggle(self) -> None:
@@ -351,10 +401,12 @@ class App:
         if self.tree.identify_row(event.y):
             self.open_folder()
 
-    def _release_finished_preview(self) -> None:
+    def _watch_preview(self) -> None:
         if self.playing and not self.preview.is_playing:
             self.stop()
-        self.window.after(PREVIEW_POLL_MS, self._release_finished_preview)
+        elif self.playing:
+            self._update_progress()
+        self.window.after(PREVIEW_POLL_MS, self._watch_preview)
 
     def _show_error(self, text: str) -> None:
         messagebox.showerror(TITLE, text, parent=self.window)

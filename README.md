@@ -26,6 +26,8 @@ BPM und Key kommen aus dem Dateinamen. Fehlen sie dort, zählt der Name des Ordn
 | Pfeiltasten | Beat wechseln, eine laufende Vorschau springt mit |
 | Enter oder Doppelklick | Im Explorer zeigen |
 
+Der Balken unten zeigt, wie weit der Beat ist. Ein Klick darauf springt an die Stelle, Ziehen geht auch.
+
 ## Was nicht angezeigt wird
 
 - Ordner aus `exclude_folders`

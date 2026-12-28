@@ -96,5 +96,31 @@ def test_unused_preview_does_nothing():
     preview = Preview()
     preview.set_volume(0.5)
     preview.stop()
+    preview.seek(3)
     assert preview.is_playing is False
+    assert (preview.position, preview.duration) == (0, 0)
     preview.close()
+
+
+def test_reports_the_length_while_playing(preview, beat):
+    preview.play(beat)
+    assert preview.duration == pytest.approx(5, abs=0.05)
+    preview.stop()
+    assert (preview.position, preview.duration) == (0, 0)
+
+
+def test_seek_jumps_forwards_and_backwards(preview, beat):
+    preview.play(beat)
+    preview.seek(3)
+    assert preview.position == pytest.approx(3, abs=0.4)
+    preview.seek(1)
+    assert preview.position == pytest.approx(1, abs=0.4)
+    assert preview.is_playing is True
+
+
+@pytest.mark.parametrize("seconds", [-5, 5, 99])
+def test_seek_outside_the_beat_does_not_fail(preview, beat, seconds):
+    preview.play(beat)
+    preview.seek(seconds)
+    preview.stop()
+    beat.unlink()

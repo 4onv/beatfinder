@@ -70,7 +70,7 @@ class Theme:
         self._play_button()
         self._table()
         self._scrollbar()
-        self._volume()
+        self._sliders()
         size = round(self.line * 2)
         self.window_icon = self._draw(
             size, BACKGROUND,
@@ -233,7 +233,7 @@ class Theme:
         ]})])
         self.style.configure("Vertical.TScrollbar", troughcolor=PANEL, troughborderwidth=0, troughrelief="flat")
 
-    def _volume(self) -> None:
+    def _sliders(self) -> None:
         size = round(self.line * 0.9)
         middle = size / 2
         thin = self.line * 0.12
@@ -241,8 +241,11 @@ class Theme:
         def knob(color: str) -> tk.PhotoImage:
             return self._draw(size, PANEL, (_box(middle, middle - 1, middle - 1), color))
 
+        def bar(color: str) -> tk.PhotoImage:
+            return self._draw(size, PANEL, (_box(middle, middle, thin, thin), color))
+
         self.style.element_create(
-            "Beat.trough", "image", self._draw(size, PANEL, (_box(middle, middle, thin, thin), BORDER)),
+            "Beat.trough", "image", bar(BORDER),
             border=(size // 2 - 1, 0), padding=0, sticky="ew",
         )
         self.style.element_create(
@@ -253,6 +256,15 @@ class Theme:
             ("Beat.slider", {"side": "left", "sticky": ""}),
         ]})])
         self.style.configure("Horizontal.TScale", background=PANEL)
+
+        self.style.element_create(
+            "Beat.pbar", "image", bar(ACCENT), ("disabled", bar(BORDER)), ("active", bar(ACCENT_LIGHT)),
+            border=(size // 2 - 1, 0), padding=0, sticky="ew",
+        )
+        self.style.layout("Horizontal.TProgressbar", [("Beat.trough", {"sticky": "ew", "children": [
+            ("Beat.pbar", {"side": "left", "sticky": ""}),
+        ]})])
+        self.style.configure("Horizontal.TProgressbar", background=PANEL)
 
 
 def load_theme(window: tk.Misc) -> Theme:

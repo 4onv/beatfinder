@@ -14,6 +14,15 @@ class SilentPreview:
         self.played = []
         self.closed = False
         self.error = None
+        self.length = 200
+        self.position = 0
+
+    @property
+    def duration(self):
+        return self.length if self.current else 0
+
+    def seek(self, seconds):
+        self.position = seconds
 
     @property
     def is_playing(self):
@@ -23,6 +32,7 @@ class SilentPreview:
         if self.error:
             raise self.error
         self.current = path
+        self.position = 0
         self.played.append(path.stem)
 
     def stop(self):
@@ -272,3 +282,75 @@ def test_hint_is_only_shown_without_results(app):
     assert app.hint.winfo_manager() == ""
     find(app, "nothing like this")
     assert app.hint.winfo_manager() == "place"
+
+
+def mouse(app, event, fraction):
+    app.window.update()
+    app.progress_bar.event_generate(event, x=round(app.progress_bar.winfo_width() * fraction), y=2)
+    app.window.update()
+
+
+def times(app):
+    return app.elapsed.get(), app.total.get()
+
+
+def test_progress_follows_the_preview(app):
+    find(app, "gameboy")
+    assert times(app) == ("–:––", "–:––")
+    press(app, "<space>")
+    app.preview.position = 65
+    wait(app, lambda: times(app) == ("1:05", "3:20"))
+    assert app.progress.get() == pytest.approx(65 / 200)
+    press(app, "<space>")
+    assert times(app) == ("–:––", "–:––")
+    assert app.progress.get() == 0
+
+
+def test_click_on_the_progress_bar_jumps(app):
+    find(app, "gameboy")
+    press(app, "<space>")
+    mouse(app, "<ButtonPress-1>", 0.5)
+    mouse(app, "<ButtonRelease-1>", 0.5)
+    assert app.preview.position == pytest.approx(100, abs=1)
+    assert app.preview.is_playing is True
+
+
+def test_dragging_jumps_only_on_release(app):
+    find(app, "gameboy")
+    press(app, "<space>")
+    mouse(app, "<ButtonPress-1>", 0.1)
+    mouse(app, "<B1-Motion>", 0.75)
+    settle(app)
+    assert app.preview.position == 0
+    assert app.elapsed.get() in ("2:29", "2:30")
+    mouse(app, "<B1-Motion>", 1.5)
+    mouse(app, "<ButtonRelease-1>", 1.5)
+    assert app.preview.position == 200
+
+
+def test_progress_bar_does_nothing_without_a_playing_beat(app):
+    find(app, "gameboy")
+    mouse(app, "<ButtonPress-1>", 0.5)
+    mouse(app, "<ButtonRelease-1>", 0.5)
+    assert app.preview.position == 0
+    assert app.progress.get() == 0
+
+
+def test_switching_beats_while_dragging_cancels_the_jump(app):
+    find(app, "was")
+    press(app, "<Home>")
+    press(app, "<space>")
+    mouse(app, "<ButtonPress-1>", 0.5)
+    press(app, "<Down>")
+    mouse(app, "<ButtonRelease-1>", 0.5)
+    assert app.preview.position == 0
+
+
+def test_unknown_length_is_not_seekable(app):
+    find(app, "gameboy")
+    app.preview.length = 0
+    press(app, "<space>")
+    mouse(app, "<ButtonPress-1>", 0.5)
+    mouse(app, "<ButtonRelease-1>", 0.5)
+    assert app.preview.position == 0
+    assert app.progress.get() == 0
