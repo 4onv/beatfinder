@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-python -m PyInstaller --noconfirm --onefile --windowed --name Beatfinder main.py
+python -m PyInstaller --noconfirm Beatfinder.spec
 if errorlevel 1 goto failed
 copy /y config.json dist\config.json >nul
 if errorlevel 1 goto failed

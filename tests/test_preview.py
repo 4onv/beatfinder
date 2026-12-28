@@ -1,4 +1,7 @@
+import subprocess
+import sys
 import wave
+from pathlib import Path
 
 import pytest
 
@@ -68,4 +71,30 @@ def test_missing_audio_device_raises(monkeypatch, beat):
     preview = Preview()
     with pytest.raises(PreviewError):
         preview.play(beat)
+    preview.close()
+
+
+def test_starting_the_app_does_not_load_pygame():
+    code = "import sys, core.app; sys.exit('pygame' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent.parent).returncode == 0
+
+
+def test_preload_loads_pygame_in_the_background():
+    code = """
+import sys, time
+from core.preview import Preview
+Preview().preload()
+end = time.monotonic() + 10
+while "pygame.mixer_music" not in sys.modules and time.monotonic() < end:
+    time.sleep(0.01)
+sys.exit("pygame.mixer_music" not in sys.modules)
+"""
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parent.parent).returncode == 0
+
+
+def test_unused_preview_does_nothing():
+    preview = Preview()
+    preview.set_volume(0.5)
+    preview.stop()
+    assert preview.is_playing is False
     preview.close()

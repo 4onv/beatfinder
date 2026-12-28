@@ -14,10 +14,11 @@ from core.scanner import Beat, ScanResult, scan
 from core.search import Query, parse_bpm_input, search
 
 TITLE = "Beatfinder"
-SEARCH_DELAY_MS = 200
-QUEUE_POLL_MS = 50
+SEARCH_DELAY_MS = 50
+QUEUE_POLL_MS = 10
 PREVIEW_POLL_MS = 300
 START_VOLUME = 0.7
+PRELOAD_DELAY_MS = 100
 
 HINT_EMPTY = "Gib einen Namen, BPM oder Key ein."
 HINT_BPM = "BPM bitte als 140 oder 130-150 eingeben."
@@ -268,5 +269,7 @@ def run(root: Path, config_path: Path) -> None:
     if sys.platform == "win32":
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     window = tk.Tk()
-    App(window, root, config_path, Preview())
+    preview = Preview()
+    App(window, root, config_path, preview)
+    window.after(PRELOAD_DELAY_MS, preview.preload)
     window.mainloop()
