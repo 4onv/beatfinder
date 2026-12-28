@@ -4,10 +4,11 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
-from core.config import Config, ConfigError, load_config
+from core.config import Config, ConfigError, load_config, remember_beats_folder
 from core.explorer import show_in_explorer
+from core.location import drive_id, find_beats_folder
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
@@ -21,9 +22,10 @@ PREVIEW_POLL_MS = 100
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
 
-HINT_EMPTY = "Gib einen Namen, BPM oder Key ein."
-HINT_BPM = "BPM bitte als 140 oder 130-150 eingeben."
-NOTHING_SELECTED = "Kein Beat ausgewählt"
+HINT_EMPTY = "Enter a name, BPM or key."
+HINT_BPM = "Enter the BPM as 140 or 130-150."
+ASK_FOLDER = "Where are your beats?\nChoose the folder or USB stick they are on."
+NOTHING_SELECTED = "No beat selected"
 NO_TIME = "–:––"
 
 PLAYING_MARK = "▶"
@@ -31,23 +33,30 @@ ICON_MUSIC = "\uec4f"
 ICON_VOLUME = "\ue767"
 
 
+def count(number: int, singular: str, plural: str) -> str:
+    return f"{number} {singular if number == 1 else plural}"
+
+
 def format_time(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02}"
 
 
 class App:
-    def __init__(self, window: tk.Tk | tk.Toplevel, root: Path, config_path: Path, preview: Preview) -> None:
+    def __init__(self, window: tk.Tk | tk.Toplevel, root: Path | None, config_path: Path, preview: Preview) -> None:
         self.window = window
         self.root = root
         self.config_path = config_path
         self.preview = preview
+        self.config: Config | None = None
+        self.beats_folder: Path | None = None
+        self.folder_problem = ""
         self.beats: list[Beat] = []
         self.rows: dict[str, Beat] = {}
         self.playing: Beat | None = None
         self.dragged_to: float | None = None
         self.scanning = False
         self.search_job: str | None = None
-        self.scan_results: queue.Queue[ScanResult | OSError] = queue.Queue()
+        self.scan_results: queue.Queue[tuple[Path | None, ScanResult | OSError | None]] = queue.Queue()
 
         self.name = tk.StringVar(window)
         self.bpm = tk.StringVar(window)
@@ -74,7 +83,7 @@ class App:
     def _build(self) -> None:
         window = self.window
         theme = load_theme(window)
-        line = theme.line
+        line = self.line = theme.line
         window.title(TITLE)
         window.iconphoto(False, theme.window_icon)
         window.configure(background=BACKGROUND)
@@ -98,8 +107,10 @@ class App:
         footer.columnconfigure(0, weight=1)
         self.result_count = ttk.Label(footer, textvariable=self.status, style="Muted.TLabel")
         self.result_count.grid(row=0, column=0, sticky="w")
-        self.rescan_button = ttk.Button(footer, text="Neu scannen", command=self.rescan)
-        self.rescan_button.grid(row=0, column=1)
+        self.rescan_button = ttk.Button(footer, text="Rescan", command=self.rescan)
+        self.rescan_button.grid(row=0, column=2)
+        self.folder_setting = ttk.Button(footer, text="Beat folder…", command=self.choose_folder)
+        self.folder_setting.grid(row=0, column=1, padx=(0, line // 2))
 
         self._build_player(line, side).grid(row=4, column=0, sticky="ew")
         self._show_hint(True)
@@ -121,7 +132,7 @@ class App:
         ttk.Combobox(
             fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font,
         ).grid(row=1, column=2, sticky="ns", padx=(gap, 0))
-        ttk.Button(fields, text="Leeren", command=self.clear).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
+        ttk.Button(fields, text="Clear", command=self.clear).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
         return fields
 
     def _build_table(self, line: int) -> ttk.Frame:
@@ -133,7 +144,7 @@ class App:
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
         for column, title, width, stretch in (
-            ("name", "NAME", 22, True), ("bpm", "BPM", 4, False), ("key", "KEY", 5, False), ("folder", "ORDNER", 20, True),
+            ("name", "NAME", 22, True), ("bpm", "BPM", 4, False), ("key", "KEY", 5, False), ("folder", "FOLDER", 20, True),
         ):
             self.tree.heading(column, text=title, anchor="w")
             self.tree.column(column, width=line * width, minwidth=line * 3, stretch=stretch, anchor="w")
@@ -148,7 +159,10 @@ class App:
 
         self.hint = ttk.Frame(self.tree, style="Hint.TFrame")
         ttk.Label(self.hint, text=ICON_MUSIC, style="HintIcon.TLabel").pack()
-        ttk.Label(self.hint, textvariable=self.status, style="Hint.TLabel").pack(pady=(line // 2, 0))
+        ttk.Label(self.hint, textvariable=self.status, style="Hint.TLabel", wraplength=line * 36, justify="center").pack(
+            pady=(line // 2, 0))
+        self.choose_button = ttk.Button(
+            self.hint, text="Choose beat folder…", style="Player.TButton", command=self.choose_folder)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.tree.bind("<FocusIn>", lambda _: self.window.after_idle(self._select_first))
@@ -176,7 +190,7 @@ class App:
             command=lambda value: self.preview.set_volume(float(value)),
         ).grid(row=1, column=3, rowspan=2, padx=(line // 2, side))
         self.folder_button = ttk.Button(
-            player, text="Im Explorer zeigen", style="Player.TButton", command=self.open_folder)
+            player, text="Show in Explorer", style="Player.TButton", command=self.open_folder)
         self.folder_button.grid(row=1, column=4, rowspan=2)
         return player
 
@@ -194,43 +208,76 @@ class App:
 
     def rescan(self) -> None:
         self.scanning = True
-        self.rescan_button.state(["disabled"])
-        self.scan_status.set("Suche Beats …")
+        for button in (self.rescan_button, self.folder_setting, self.choose_button):
+            button.state(["disabled"])
+        self.scan_status.set("Looking for beats…")
         try:
-            config = load_config(self.config_path)
+            self.config = load_config(self.config_path)
         except ConfigError as error:
-            self._finish_scan(f"{len(self.beats)} Beats geladen · config.json fehlerhaft")
+            self._finish_scan(f"{self._loaded()} · Problem with config.json")
             self._show_error(str(error))
             return
-        threading.Thread(target=self._scan, args=(config,), daemon=True).start()
+        threading.Thread(target=self._scan, args=(self.config,), daemon=True).start()
         self.window.after(QUEUE_POLL_MS, self._collect_scan)
 
     def _scan(self, config: Config) -> None:
+        folder = self.root or find_beats_folder(config, self.config_path.parent)
         try:
-            self.scan_results.put(scan(self.root, config))
+            result = scan(folder, config) if folder and folder.is_dir() else None
         except OSError as error:
-            self.scan_results.put(error)
+            result = error
+        self.scan_results.put((folder, result))
 
     def _collect_scan(self) -> None:
         try:
-            result = self.scan_results.get_nowait()
+            self.beats_folder, result = self.scan_results.get_nowait()
         except queue.Empty:
             self.window.after(QUEUE_POLL_MS, self._collect_scan)
             return
         if isinstance(result, OSError):
-            self._finish_scan(f"{len(self.beats)} Beats geladen · Scan fehlgeschlagen")
-            self._show_error(f"Die Ordner konnten nicht durchsucht werden:\n{result.strerror}")
+            self._finish_scan(f"{self._loaded()} · Scan failed")
+            self._show_error(f"The folders could not be searched:\n{result.strerror}")
             return
-        self.beats = result.beats
-        status = f"{len(self.beats)} Beats geladen"
-        if result.missing_folders:
-            status += f" · Nicht gefunden: {', '.join(result.missing_folders)}"
+        self.beats = result.beats if result else []
+        self.folder_problem = self._describe_problem(result)
+        status = self._loaded()
+        if result and result.missing_folders:
+            status += f" · Not found: {', '.join(result.missing_folders)}"
         self._finish_scan(status)
+
+    def _describe_problem(self, result: ScanResult | None) -> str:
+        if result:
+            return "" if result.beats else f"No beats found in {self.beats_folder}\nIs this the right folder?"
+        wanted = self.root or self.config.beats_folder
+        if not wanted:
+            return ASK_FOLDER
+        return f"{wanted} was not found.\nPlug in the USB stick and click Rescan, or choose another folder."
+
+    def _loaded(self) -> str:
+        return f"{count(len(self.beats), 'beat', 'beats')} loaded"
+
+    def choose_folder(self) -> None:
+        chosen = filedialog.askdirectory(
+            parent=self.window, title="Where are your beats?", mustexist=True,
+            initialdir=self.beats_folder or self.config_path.parent,
+        )
+        if not chosen:
+            return
+        folder = Path(chosen)
+        try:
+            remember_beats_folder(self.config_path, folder, drive_id(folder))
+        except ConfigError as error:
+            self._show_error(str(error))
+            return
+        self.stop()
+        self.root = None
+        self.rescan()
 
     def _finish_scan(self, status: str) -> None:
         self.scanning = False
         self.scan_status.set(status)
-        self.rescan_button.state(["!disabled"])
+        for button in (self.rescan_button, self.folder_setting, self.choose_button):
+            button.state(["!disabled"])
         self.update_results()
 
     def _schedule_search(self, *_) -> None:
@@ -242,6 +289,9 @@ class App:
         if self.search_job:
             self.window.after_cancel(self.search_job)
             self.search_job = None
+        if self.folder_problem:
+            self._show_beats([], self.folder_problem)
+            return
         try:
             query = Query(self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None)
         except ValueError:
@@ -252,9 +302,9 @@ class App:
             return
         found = search(self.beats, query)
         if found:
-            self._show_beats(found, f"{len(found)} Treffer")
+            self._show_beats(found, count(len(found), "match", "matches"))
         else:
-            self._show_beats([], "" if self.scanning else "Kein Beat gefunden.")
+            self._show_beats([], "" if self.scanning else "No beat found.")
 
     def _show_beats(self, beats: list[Beat], status: str) -> None:
         selected = self.selected_beat()
@@ -268,6 +318,10 @@ class App:
             if selected and beat.path == selected.path:
                 self._select(row)
         self.status.set(status)
+        if self.folder_problem:
+            self.choose_button.pack(pady=(self.line, 0))
+        else:
+            self.choose_button.pack_forget()
         self._show_hint(not beats)
         self._update_player()
 
@@ -380,7 +434,7 @@ class App:
         if beat.path.exists():
             show_in_explorer(beat.path)
         else:
-            self._show_error(f"Die Datei ist nicht mehr da:\n{beat.path}")
+            self._show_error(f"The file is no longer there:\n{beat.path}")
 
     def close(self) -> None:
         self.preview.close()
@@ -412,9 +466,11 @@ class App:
         messagebox.showerror(TITLE, text, parent=self.window)
 
 
-def run(root: Path, config_path: Path) -> None:
+def run(root: Path | None, config_path: Path) -> None:
     if sys.platform == "win32":
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        # Otherwise the taskbar shows the Python icon when Beatfinder runs without the .exe.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(TITLE)
     window = tk.Tk()
     window.withdraw()  # otherwise the title bar flashes white
     preview = Preview()

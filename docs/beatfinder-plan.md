@@ -1,92 +1,94 @@
-# Beatfinder – Umsetzungsplan
+# Beatfinder – Implementation plan
 
-> **Für Claude Code:** Arbeite die Aufgaben der Reihe nach ab und hake die Schritte (`- [ ]`) ab. Falls die Superpowers-Skills installiert sind, nutze `superpowers:executing-plans`. Die meisten Dateinamen in den Tests stammen vom echten USB-Stick, die Muster wurden daran geprüft.
+> **Note:** This is the original plan for the first version. The README describes how Beatfinder works today, for example how it finds the beat folder and what the default settings are.
 
-**Ziel:** Ein kleines Windows-Programm, das direkt oben auf dem USB-Stick liegt und Beats nach Dateiname, BPM und/oder Key findet, sie vorspielt und im Explorer zeigt.
+> **For Claude Code:** Work through the tasks in order and tick off the steps (`- [ ]`). If the Superpowers skills are installed, use `superpowers:executing-plans`. Most file names in the tests come from the real USB stick, and the patterns were checked against them.
 
-**Aufbau:** Beim Start liest das Programm `config.json`, durchsucht die eingestellten Ordner einmal im Hintergrund und hält die Liste im Speicher. Gefiltert wird danach nur noch in dieser Liste, deshalb kommen die Treffer sofort. Suchlogik und Oberfläche sind getrennt, damit sich die Logik ohne Fenster testen lässt.
+**Goal:** A small Windows program that sits at the top level of the USB stick, finds beats by file name, BPM and/or key, plays them and shows them in Explorer.
 
-**Technik:** Python 3.11+, tkinter/ttk, `pygame-ce` (2.5.9, nur für die Vorschau), `pytest`, `pyinstaller` für die fertige `.exe`.
+**Structure:** On start, the program reads `config.json`, searches the configured folders once in the background and keeps the list in memory. After that, only this list is filtered, so results appear immediately. Search logic and interface are separate, so the logic can be tested without a window.
+
+**Technology:** Python 3.11+, tkinter/ttk, `pygame-ce` (2.5.9, only for the preview), `pytest`, `pyinstaller` for the finished `.exe`.
 
 ---
 
-## 1. Was das Tool können soll
+## 1. What the tool should do
 
-**Suchen**
-- Drei Felder: **Name**, **BPM**, **Key**. Alle sind optional, aber mindestens eines muss ausgefüllt sein. Mehrere ausgefüllte Felder gelten gemeinsam (UND).
-- **Name:** Ein Teil reicht. `was` findet `was geht 140bpm gmin.mp3`. Groß/klein, Leerzeichen und Sonderzeichen sind egal, `wasgeht` findet den Beat also auch. Mehrere Wörter müssen alle vorkommen, die Reihenfolge ist egal.
-- **BPM:** ein Feld, entweder `140` (genau) oder `130-150` (Range, Grenzen zählen mit).
-- **Key:** Auswahlliste mit den 24 Tonarten und einem leeren Eintrag.
+**Search**
+- Three fields: **Name**, **BPM**, **Key**. All are optional, but at least one must be filled in. Several filled fields apply together (AND).
+- **Name:** A part is enough. `was` finds `was geht 140bpm gmin.mp3`. Case, spaces and symbols do not matter, so `wasgeht` finds the beat too. If there are several words, all must occur, in any order.
+- **BPM:** one field, either `140` (exact) or `130-150` (range, both ends included).
+- **Key:** drop-down list with the 24 keys and an empty entry.
 
-**Auswählen**
-- Trefferliste mit Name, BPM, Key und Ordner.
-- Vorschau direkt im Programm: durchklicken, anhören, stoppen.
-- Doppelklick, Enter oder Button öffnet den Explorer mit markierter Datei.
+**Select**
+- Result list with name, BPM, key and folder.
+- Preview inside the program: click through, listen, stop.
+- Double-click, Enter or a button opens Explorer with the file selected.
 
-**Einstellen über `config.json`**
-- In welchen Ordnern gesucht wird.
-- Welche Unterordner übersprungen werden, egal wie tief sie liegen. Kleine Unterschiede in der Schreibweise sind egal. Ein `*` am Ende heißt „fängt so an“.
+**Configure with `config.json`**
+- Which folders are searched.
+- Which subfolders are skipped, no matter how deep they are. Small differences in spelling do not matter. A `*` at the end means "starts with".
 
-**Automatisch ausgeblendet**
-- YouTube-Shorts: Dateien mit `SHORT` in Großbuchstaben als eigenem Wort (`Destiny_SHORT.mp3`). `short`, `Short` und `SHORTY` bleiben.
-- Doppelte Dateinamen: Jeder Name erscheint nur einmal, verglichen ohne Endung und ohne Groß/klein, über alle Suchordner. Das Format, das in `extensions` zuerst steht, gewinnt, bei gleichem Format der alphabetisch erste Pfad.
+**Hidden automatically**
+- YouTube Shorts: files with `SHORT` in capital letters as a separate word (`Destiny_SHORT.mp3`). `short`, `Short` and `SHORTY` stay.
+- Duplicate file names: each name appears only once, compared without extension and case, across all search folders. The format listed first in `extensions` wins. For the same format, the alphabetically first path wins.
 
-**Nicht Teil davon:** BPM/Key aus dem Audio berechnen, Dateien umbenennen, verschieben oder löschen, FLP-Dateien durchsuchen, Musik erzeugen.
+**Not included:** calculating BPM/key from the audio, renaming, moving or deleting files, searching FLP files, creating music.
 
-## 2. So sieht der Stick wirklich aus
+## 2. What the stick really looks like
 
-Oben liegen `Analyse, Assets, Beat Battles, Beats, Collabs, Loops, Public, Rapping`. In `Beats` liegen `.SCRAPBOOK, .SPEEDRUN, Akai Beats, FL 25 Beats, FL 25.2 Beats, Type Beats`.
+The top level contains `Analyse, Assets, Beat Battles, Beats, Collabs, Loops, Public, Rapping`. `Beats` contains `.SCRAPBOOK, .SPEEDRUN, Akai Beats, FL 25 Beats, FL 25.2 Beats, Type Beats`.
 
-- Das Muster ist fast immer `<Name> <BPM>bpm <Key>[ _2][ v3][ Zusatz].mp3`, in einem Projektordner mit demselben Namen. Beispiel: `FL 25.2 Beats/Gameboy 160bpm bmin/Gameboy 160bpm bmin_4.mp3`.
-- **`FL 25 Beats` und `FL 25.2 Beats` sind zwei verschiedene Ordner.** Nur der erste ist ausgeschlossen. Ein Ähnlichkeitsvergleich (z. B. `difflib`) würde beide treffen und die meisten aktuellen Beats verstecken. Deshalb gilt die Regel aus Aufgabe 1 und nichts Unschärferes.
-- FL Studio legt in Projekten Ordner wie `Backup`, `Audio`, `Samples` und `!STEMS` an. Darin liegen Hunderte Aufnahmen und Einzelspuren, aber keine fertigen Beats. Sie stehen deshalb ab Werk mit in der Ausschlussliste.
-- Stem-Ordner heißen oft `!STEMS LONG GONE` oder `!STEM`. Dafür gibt es den Eintrag `Stem*`. Einträge ohne `*` gelten weiter nur exakt.
-- `Mixing` und `Recorded` in `Public` enthalten Vocals und Masterings, keine Beats, und sind deshalb ausgeschlossen.
-- 12 Beats liegen als mp3 und wav im selben Ordner. Angezeigt wird nur die mp3.
-- Abweichungen, die vorkommen: `orchestral try fmin 123bpm` (Reihenfolge), `a#m` statt `a#min`, `140bpmm`, `153bbpm`, `unknown key`, gar keine Angaben (`Euro Million.mp3`).
+- The pattern is almost always `<name> <BPM>bpm <key>[ _2][ v3][ extra].mp3`, in a project folder with the same name. Example: `FL 25.2 Beats/Gameboy 160bpm bmin/Gameboy 160bpm bmin_4.mp3`.
+- **`FL 25 Beats` and `FL 25.2 Beats` are two different folders.** Only the first one is excluded. A similarity comparison (such as `difflib`) would match both and hide most of the current beats. That is why the rule from task 1 applies and nothing fuzzier.
+- FL Studio creates folders such as `Backup`, `Audio`, `Samples` and `!STEMS` in projects. They contain hundreds of recordings and single tracks, but no finished beats. They are therefore in the default exclude list.
+- Stem folders are often called `!STEMS LONG GONE` or `!STEM`. The entry `Stem*` covers them. Entries without `*` still only match exactly.
+- `Mixing` and `Recorded` in `Public` contain vocals and masters, not beats, and are therefore excluded.
+- 12 beats exist as mp3 and wav in the same folder. Only the mp3 is shown.
+- Variations that occur: `orchestral try fmin 123bpm` (order), `a#m` instead of `a#min`, `140bpmm`, `153bbpm`, `unknown key`, no details at all (`Euro Million.mp3`).
 
-## 3. Verbindliche Vorgaben
+## 3. Fixed requirements
 
-- Das Tool **liest nur**. Es ändert, verschiebt und löscht nichts in den Beat-Ordnern.
-- Alle Pfade sind relativ zum Ordner, in dem das Programm liegt. Der Laufwerksbuchstabe darf sich ändern.
-- `config.json` liegt immer neben der `.exe` bzw. neben `main.py`, auch wenn `--root` angegeben ist.
-- Auf dem Stick liegen am Ende nur `Beatfinder.exe` und `config.json`, beide ganz oben.
-- Oberfläche auf Deutsch, Code und Bezeichner auf Englisch, keine unnötigen Kommentare.
-- Audioformate: `mp3, wav, flac, ogg`.
-- Keys werden immer als `f#min` / `cmaj` gespeichert und angezeigt, mit Kreuzen statt b (`bbmin` wird `a#min`).
-- Während gescannt wird, bleibt das Fenster bedienbar.
+- The tool **only reads**. It does not change, move or delete anything in the beat folders.
+- All paths are relative to the folder the program is in. The drive letter may change.
+- `config.json` is always next to the `.exe` or next to `main.py`, even if `--root` is given.
+- In the end, the stick only contains `Beatfinder.exe` and `config.json`, both at the top level.
+- Interface, code and identifiers in English, no unnecessary comments.
+- Audio formats: `mp3, wav, flac, ogg`.
+- Keys are always stored and shown as `f#min` / `cmaj`, with sharps instead of flats (`bbmin` becomes `a#min`).
+- The window stays usable during a scan.
 
-## 4. Gewählter Weg
+## 4. Chosen approach
 
-| Weg | Vorteil | Nachteil |
+| Approach | Advantage | Disadvantage |
 |---|---|---|
-| **Python + tkinter, als `.exe` gebaut (gewählt)** | Doppelklick am Stick reicht, läuft auch auf PCs ohne Python | Startet vom Stick ein paar Sekunden langsamer, Virenscanner können bei neuen `.exe` nachfragen |
-| Nur Python-Dateien am Stick | Kein Bauen nötig | Jeder PC braucht Python und `pygame-ce` |
-| Lokale Webseite im Browser | Frei gestaltbar | Mehr Teile, Explorer-Öffnen nur über einen Server |
+| **Python + tkinter, built as an `.exe` (chosen)** | A double-click on the stick is enough, also works on PCs without Python | Starts a few seconds slower from the stick, virus scanners may ask about a new `.exe` |
+| Only Python files on the stick | No build needed | Every PC needs Python and `pygame-ce` |
+| Local website in the browser | Free design | More parts, opening Explorer only works through a server |
 
-## 5. Dateien
+## 5. Files
 
 ```
-beatfinder/                 (Projektordner am PC, nicht am Stick)
-  main.py                   Start, --root, Fenster öffnen
-  config.json               Standardeinstellungen
+beatfinder/                 (project folder on the PC, not on the stick)
+  main.py                   start, --root, open the window
+  config.json               default settings
   core/
     text.py                 normalize()
-    config.py               config.json laden und prüfen
-    parser.py               BPM und Key aus Namen lesen
-    scanner.py              Ordner durchsuchen
-    search.py               Eingaben prüfen und filtern
-    preview.py              Vorspielen
-    explorer.py             Explorer öffnen
-    app.py                  Oberfläche
+    config.py               load and check config.json
+    parser.py               read BPM and key from names
+    scanner.py              search the folders
+    search.py               check input and filter
+    preview.py              playback
+    explorer.py             open Explorer
+    app.py                  interface
   tests/                    test_text.py, test_config.py, test_parser.py,
                             test_scanner.py, test_search.py, test_explorer.py
-  setup_windows.bat         Abhängigkeiten installieren
-  build_windows.bat         Beatfinder.exe bauen
+  setup_windows.bat         install dependencies
+  build_windows.bat         build Beatfinder.exe
   README.md
 ```
 
-`config.json` ab Werk:
+Default `config.json`:
 
 ```json
 {
@@ -99,28 +101,28 @@ beatfinder/                 (Projektordner am PC, nicht am Stick)
 }
 ```
 
-## 6. Worauf beim Prüfen besonders zu achten ist
+## 6. What to check with special care
 
-1. `config.json` wurde mit dem Windows-Editor gespeichert (BOM) oder hat einen Tippfehler: BOM wird akzeptiert, bei einem Fehler nennt eine Meldung die Zeile. Die Datei wird nie überschrieben. → Aufgabe 1
-2. Ein Suchordner fehlt: Der Rest wird trotzdem durchsucht, die Statuszeile nennt den fehlenden Ordner. → Aufgabe 3
-3. Deutsche Wörter sehen wie Keys aus (`am meer`): Sie zählen nicht als A-Moll. → Aufgabe 2
-4. Die Vorschau hält eine Datei offen, sodass sich der Stick nicht auswerfen lässt: Beim Stoppen und Schließen wird die Datei freigegeben. → Aufgabe 5
-5. Pfade mit Leerzeichen, Komma, Apostroph oder Umlaut (`pi'erre type beat`, `märchenkönig`): Explorer und Vorschau funktionieren trotzdem. → Aufgaben 5 und 6
+1. `config.json` was saved with Windows Notepad (BOM) or has a typo: a BOM is accepted, and for a mistake a message names the line. The file is never overwritten. → Task 1
+2. A search folder is missing: the rest is searched anyway, and the status line names the missing folder. → Task 3
+3. German words look like keys (`am meer`): they do not count as A minor. → Task 2
+4. The preview keeps a file open, so the stick cannot be ejected: the file is released on stop and on close. → Task 5
+5. Paths with spaces, commas, apostrophes or umlauts (`pi'erre type beat`, `märchenkönig`): Explorer and preview still work. → Tasks 5 and 6
 
 ---
 
-## Aufgabe 1: Projekt, Schreibweisen-Regel und Config
+## Task 1: Project, spelling rule and config
 
-**Dateien:** `core/text.py`, `core/config.py`, `config.json`, `setup_windows.bat`, `tests/test_text.py`, `tests/test_config.py`
+**Files:** `core/text.py`, `core/config.py`, `config.json`, `setup_windows.bat`, `tests/test_text.py`, `tests/test_config.py`
 
-**Stellt bereit:**
+**Provides:**
 - `normalize(text: str) -> str`
 - `@dataclass(frozen=True) Config(search_folders: list[str], exclude_folders: list[str], extensions: list[str])`
-- `load_config(path: Path) -> Config`, wirft `ConfigError(str)` mit deutscher Meldung
+- `load_config(path: Path) -> Config`, raises `ConfigError(str)` with a readable message
 
-`normalize`: Unicode NFC, `casefold()`, danach nur Zeichen mit `isalnum()` behalten. Zwei Ordnernamen gelten als gleich, wenn ihre normalisierten Formen **exakt gleich** sind. Einzige Ausnahme: Ein Ausschluss-Eintrag mit `*` am Ende trifft alle Ordner, deren normalisierter Name so anfängt. Einträge, von denen nach `normalize` nichts übrig bleibt (`*`, `!!!`), werden ignoriert.
+`normalize`: Unicode NFC, `casefold()`, then keep only characters with `isalnum()`. Two folder names count as equal if their normalized forms are **exactly equal**. The only exception: an exclude entry with `*` at the end matches all folders whose normalized name starts that way. Entries that are empty after `normalize` (`*`, `!!!`) are ignored.
 
-- [ ] **Tests schreiben**
+- [ ] **Write tests**
 
 ```python
 @pytest.mark.parametrize("name", ["FL25 Beats", "FL 25 Beats", "fl25beats", "FL_25-BEATS", "Fl 25  beats"])
@@ -135,39 +137,39 @@ def test_leading_symbols_are_ignored():
     assert normalize("!STEMS") == normalize("Stems")
 ```
 
-  Für `load_config` mit `tmp_path`:
-  - `test_accepts_utf8_bom`: Datei mit `utf-8-sig` geschrieben, lädt normal.
-  - `test_missing_file_creates_default`: Datei entsteht mit den Werten aus Abschnitt 5.
-  - `test_broken_json_names_line_and_keeps_file`: `ConfigError` enthält `Zeile 3`, Dateiinhalt danach unverändert.
-  - `test_missing_key_uses_default`: Nur `search_folders` angegeben, der Rest kommt aus den Standardwerten.
-- [ ] **Tests laufen lassen:** `python -m pytest tests/test_text.py tests/test_config.py -v` → schlägt fehl
-- [ ] **Umsetzen**, `setup_windows.bat` installiert `pygame-ce==2.5.9 pytest pyinstaller`
-- [ ] **Tests laufen lassen** → alle grün
+  For `load_config` with `tmp_path`:
+  - `test_accepts_utf8_bom`: a file written with `utf-8-sig` loads normally.
+  - `test_missing_file_creates_default`: the file is created with the values from section 5.
+  - `test_broken_json_names_line_and_keeps_file`: `ConfigError` contains `line 3`, the file content is unchanged afterwards.
+  - `test_missing_key_uses_default`: only `search_folders` is given, the rest comes from the defaults.
+- [ ] **Run the tests:** `python -m pytest tests/test_text.py tests/test_config.py -v` → fails
+- [ ] **Implement**, `setup_windows.bat` installs `pygame-ce==2.5.9 pytest pyinstaller`
+- [ ] **Run the tests** → all green
 - [ ] **Commit:** `add config loading and folder name normalization`
 
-## Aufgabe 2: BPM und Key aus dem Namen lesen
+## Task 2: Read BPM and key from the name
 
-**Dateien:** `core/parser.py`, `tests/test_parser.py`
+**Files:** `core/parser.py`, `tests/test_parser.py`
 
-**Nutzt:** `normalize`
-**Stellt bereit:**
-- `KEYS: list[str]` (24 Einträge, `cmin … bmin`, `cmaj … bmaj`, nur mit `#`)
+**Uses:** `normalize`
+**Provides:**
+- `KEYS: list[str]` (24 entries, `cmin … bmin`, `cmaj … bmaj`, only with `#`)
 - `parse_name(stem: str) -> tuple[int | None, str | None]`
 - `parse_beat(stem: str, folder_name: str) -> tuple[int | None, str | None]`
 
-Diese Muster sind an den echten Dateinamen getestet, bitte so übernehmen (alle mit `re.IGNORECASE`):
+These patterns were tested with the real file names, please use them as they are (all with `re.IGNORECASE`):
 
 ```python
 BPM = r"(?<![\d.,])(\d{2,3})(?:[.,]\d+)?\s*b+pm"
 KEY = r"(?<![a-z0-9#])([a-g])(#|b)?\s?(minor|major|min|maj)(?![a-z])"
-SHORT_MINOR = r"b+pm+[\s_]+([a-g])(#|b)?m(?![a-z])"   # nur falls KEY nichts findet
+SHORT_MINOR = r"b+pm+[\s_]+([a-g])(#|b)?m(?![a-z])"   # only if KEY finds nothing
 ```
 
-Danach b-Vorzeichen umrechnen: `db→c#, eb→d#, gb→f#, ab→g#, bb→a#, cb→b, fb→e, e#→f, b#→c`.
+Then convert flats: `db→c#, eb→d#, gb→f#, ab→g#, bb→a#, cb→b, fb→e, e#→f, b#→c`.
 
-**Ordnername als Ersatz (`parse_beat`):** Fehlt BPM oder Key im Dateinamen, wird der fehlende Wert aus dem direkten Ordner genommen. Das gilt nur, wenn der Titel des Ordners (alles vor der ersten BPM- oder Key-Angabe, normalisiert, nicht leer) im normalisierten Dateinamen vorkommt. So bekommt `rappen auf perimeter.mp3` die 93 BPM seines Ordners, `Clap 7.wav` im Ordner eines Beats aber nicht. Werte im Dateinamen haben immer Vorrang.
+**Folder name as a fallback (`parse_beat`):** If BPM or key is missing in the file name, the missing value is taken from the direct parent folder. This only applies if the title of the folder (everything before the first BPM or key, normalized, not empty) occurs in the normalized file name. This way `rappen auf perimeter.mp3` gets the 93 BPM of its folder, but `Clap 7.wav` in the folder of a beat does not. Values in the file name always take priority.
 
-- [ ] **Tests schreiben**
+- [ ] **Write tests**
 
 ```python
 @pytest.mark.parametrize("stem, expected", [
@@ -198,53 +200,53 @@ def test_parse_beat(stem, folder, expected):
     assert parse_beat(stem, folder) == expected
 ```
 
-- [ ] **Tests laufen lassen:** `python -m pytest tests/test_parser.py -v` → schlägt fehl
-- [ ] **Umsetzen**
-- [ ] **Tests laufen lassen** → alle grün
+- [ ] **Run the tests:** `python -m pytest tests/test_parser.py -v` → fails
+- [ ] **Implement**
+- [ ] **Run the tests** → all green
 - [ ] **Commit:** `parse bpm and key from beat names`
 
-## Aufgabe 3: Ordner durchsuchen
+## Task 3: Search the folders
 
-**Dateien:** `core/scanner.py`, `tests/test_scanner.py`
+**Files:** `core/scanner.py`, `tests/test_scanner.py`
 
-**Nutzt:** `Config`, `normalize`, `parse_beat`
-**Stellt bereit:**
-- `@dataclass(frozen=True) Beat(path: Path, name: str, folder: str, bpm: int | None, key: str | None)`: `name` ohne Endung, `folder` relativ zum Stick
+**Uses:** `Config`, `normalize`, `parse_beat`
+**Provides:**
+- `@dataclass(frozen=True) Beat(path: Path, name: str, folder: str, bpm: int | None, key: str | None)`: `name` without extension, `folder` relative to the stick
 - `@dataclass(frozen=True) ScanResult(beats: list[Beat], missing_folders: list[str])`
 - `scan(root: Path, config: Config) -> ScanResult`
 - `is_excluded(name: str, patterns: list[str]) -> bool`
 - `is_short(stem: str) -> bool`
 - `remove_duplicates(beats: list[Beat], extensions: list[str]) -> list[Beat]`
 
-Mit `os.walk` arbeiten und ausgeschlossene Ordner direkt aus `dirnames` entfernen, damit sie gar nicht erst betreten werden (allein `Backup` kommt hunderte Male vor). Die Suchordner selbst werden nie ausgeschlossen. Nicht lesbare Ordner überspringen. Ergebnis nach Name sortieren, ohne Groß/klein zu beachten.
+Use `os.walk` and remove excluded folders directly from `dirnames`, so they are never entered (`Backup` alone occurs hundreds of times). The search folders themselves are never excluded. Skip unreadable folders. Sort the result by name, ignoring case.
 
-- [ ] **Tests schreiben** (Ordner mit `tmp_path` und leeren Dateien nachbauen)
-  - `test_excludes_folder_at_any_depth`: `Beats/a/b/.SCRAPBOOK/x 90bpm emin.mp3` fehlt im Ergebnis.
-  - `test_fl_25_excluded_but_fl_25_2_found`: Mit `"FL25 Beats"` in der Liste fehlt `Beats/FL 25 Beats/…`, `Beats/FL 25.2 Beats/…` ist da.
-  - `test_only_audio_files`: `.flp` und `.txt` fehlen, `.MP3` in Großbuchstaben ist da.
-  - `test_folder_named_like_audio_file_is_not_a_beat`: Ein **Ordner** namens `bittersweet.wav` ist kein Treffer.
-  - `test_missing_search_folder_is_reported`: `missing_folders == ["Collabs"]`, Beats aus den anderen Ordnern sind da.
-  - `Stem*` überspringt `!STEMS LONG GONE`, `!STEM` und `stems`, aber nicht `Vocal Stems`. `*` und `!!!` schließen nichts aus.
-  - `Destiny_SHORT.mp3` fehlt, `short story 90bpm.mp3` und `SHORTY 90bpm.mp3` sind da.
-  - Gleicher Name als mp3 und wav ergibt einen Treffer (mp3). Steht `wav` in `extensions` vorne, gewinnt die wav. `x_2` bleibt neben `x` erhalten.
-- [ ] **Tests laufen lassen:** `python -m pytest tests/test_scanner.py -v` → schlägt fehl
-- [ ] **Umsetzen**
-- [ ] **Tests laufen lassen** → alle grün
+- [ ] **Write tests** (recreate folders with `tmp_path` and empty files)
+  - `test_excludes_folder_at_any_depth`: `Beats/a/b/.SCRAPBOOK/x 90bpm emin.mp3` is missing from the result.
+  - `test_fl_25_excluded_but_fl_25_2_found`: with `"FL25 Beats"` in the list, `Beats/FL 25 Beats/…` is missing and `Beats/FL 25.2 Beats/…` is there.
+  - `test_only_audio_files`: `.flp` and `.txt` are missing, `.MP3` in capital letters is there.
+  - `test_folder_named_like_audio_file_is_not_a_beat`: a **folder** called `bittersweet.wav` is not a result.
+  - `test_missing_search_folder_is_reported`: `missing_folders == ["Collabs"]`, beats from the other folders are there.
+  - `Stem*` skips `!STEMS LONG GONE`, `!STEM` and `stems`, but not `Vocal Stems`. `*` and `!!!` exclude nothing.
+  - `Destiny_SHORT.mp3` is missing, `short story 90bpm.mp3` and `SHORTY 90bpm.mp3` are there.
+  - The same name as mp3 and wav gives one result (mp3). If `wav` comes first in `extensions`, the wav wins. `x_2` is kept next to `x`.
+- [ ] **Run the tests:** `python -m pytest tests/test_scanner.py -v` → fails
+- [ ] **Implement**
+- [ ] **Run the tests** → all green
 - [ ] **Commit:** `scan configured folders for beats`
 
-## Aufgabe 4: Suchen und Filtern
+## Task 4: Search and filter
 
-**Dateien:** `core/search.py`, `tests/test_search.py`
+**Files:** `core/search.py`, `tests/test_search.py`
 
-**Nutzt:** `Beat`, `normalize`
-**Stellt bereit:**
-- `parse_bpm_input(text: str) -> tuple[int, int] | None`, wirft `ValueError` bei ungültiger Eingabe
-- `@dataclass(frozen=True) Query(name: str, bpm: tuple[int, int] | None, key: str | None)` mit `is_empty -> bool`
+**Uses:** `Beat`, `normalize`
+**Provides:**
+- `parse_bpm_input(text: str) -> tuple[int, int] | None`, raises `ValueError` for invalid input
+- `@dataclass(frozen=True) Query(name: str, bpm: tuple[int, int] | None, key: str | None)` with `is_empty -> bool`
 - `search(beats: list[Beat], query: Query) -> list[Beat]`
 
-Name: Eingabe an Leerzeichen trennen, jedes Wort normalisieren, leere Wörter weglassen. Jedes übrige Wort muss im normalisierten Dateinamen stehen. Bleibt kein Wort übrig (z. B. bei `!!!`), gilt der Name als nicht ausgefüllt. Beats ohne BPM oder Key fallen raus, sobald danach gefiltert wird.
+Name: split the input at spaces, normalize each word, drop empty words. Every remaining word must occur in the normalized file name. If no word remains (such as for `!!!`), the name counts as not filled in. Beats without BPM or key drop out as soon as that field is filtered.
 
-- [ ] **Tests schreiben**
+- [ ] **Write tests**
 
 ```python
 @pytest.mark.parametrize("text, expected", [
@@ -260,31 +262,31 @@ def test_invalid_bpm_input(text):
         parse_bpm_input(text)
 ```
 
-  Für `search`:
-  - `was`, `WAS`, `wasgeht` und `geht was` finden jeweils `was geht 140bpm gmin`.
-  - `pierre` findet `pi'erre type beat 165bpm fmin`.
-  - BPM `(130, 150)` findet Beats mit genau 130 und 150, nicht 129 oder 151.
-  - BPM und Key zusammen liefern nur Beats, auf die beides passt.
-  - Ein Beat ohne BPM erscheint bei Namenssuche, aber nicht bei BPM-Suche.
-  - Eine leere `Query` liefert `[]`, `Query("!!!", None, None).is_empty` ist `True`.
-- [ ] **Tests laufen lassen:** `python -m pytest tests/test_search.py -v` → schlägt fehl
-- [ ] **Umsetzen**
-- [ ] **Tests laufen lassen** → alle grün
+  For `search`:
+  - `was`, `WAS`, `wasgeht` and `geht was` each find `was geht 140bpm gmin`.
+  - `pierre` finds `pi'erre type beat 165bpm fmin`.
+  - BPM `(130, 150)` finds beats with exactly 130 and 150, not 129 or 151.
+  - BPM and key together only return beats that match both.
+  - A beat without BPM appears in a name search, but not in a BPM search.
+  - An empty `Query` returns `[]`, `Query("!!!", None, None).is_empty` is `True`.
+- [ ] **Run the tests:** `python -m pytest tests/test_search.py -v` → fails
+- [ ] **Implement**
+- [ ] **Run the tests** → all green
 - [ ] **Commit:** `add beat search by name, bpm and key`
 
-## Aufgabe 5: Vorschau und Explorer
+## Task 5: Preview and Explorer
 
-**Dateien:** `core/preview.py`, `core/explorer.py`, `tests/test_explorer.py`
+**Files:** `core/preview.py`, `core/explorer.py`, `tests/test_explorer.py`
 
-**Stellt bereit:**
-- `class Preview` mit `play(path: Path) -> None`, `stop() -> None`, `is_playing -> bool`, `set_volume(value: float) -> None`, `close() -> None`. `play` wirft `PreviewError`, wenn die Datei nicht abspielbar ist oder kein Audiogerät da ist.
+**Provides:**
+- `class Preview` with `play(path: Path) -> None`, `stop() -> None`, `is_playing -> bool`, `set_volume(value: float) -> None`, `close() -> None`. `play` raises `PreviewError` if the file cannot be played or there is no audio device.
 - `explorer_command(path: Path) -> str`, `show_in_explorer(path: Path) -> None`
 
-`Preview` nutzt `pygame.mixer.music` und startet den Mixer erst beim ersten `play`. `stop()` und `close()` rufen auch `pygame.mixer.music.unload()` auf, damit der Stick auswerfbar bleibt.
+`Preview` uses `pygame.mixer.music` and only starts the mixer on the first `play`. `stop()` and `close()` also call `pygame.mixer.music.unload()`, so the stick can still be ejected.
 
-Der Explorer braucht den Befehl als **einen String**: `explorer /select,"F:\Ordner\Datei.mp3"`. Als Liste übergeben setzt Python die Anführungszeichen falsch, sobald Leerzeichen vorkommen. Den Rückgabewert ignorieren, `explorer` meldet auch bei Erfolg `1`.
+Explorer needs the command as **one string**: `explorer /select,"F:\Folder\File.mp3"`. If it is passed as a list, Python puts the quotes in the wrong place as soon as there are spaces. Ignore the return value, `explorer` reports `1` even on success.
 
-- [ ] **Test schreiben**
+- [ ] **Write the test**
 
 ```python
 def test_explorer_command_quotes_only_the_path():
@@ -294,73 +296,73 @@ def test_explorer_command_quotes_only_the_path():
     )
 ```
 
-- [ ] **Test laufen lassen** → schlägt fehl, **umsetzen**, erneut laufen lassen → grün
-- [ ] **Von Hand prüfen:** je eine mp3 und wav vom Stick abspielen und stoppen. Eine Datei mit Leerzeichen und Umlaut im Explorer zeigen, sie muss markiert sein.
+- [ ] **Run the test** → fails, **implement**, run again → green
+- [ ] **Check by hand:** play and stop one mp3 and one wav from the stick. Show a file with spaces and an umlaut in Explorer, it must be selected.
 - [ ] **Commit:** `add audio preview and explorer integration`
 
-## Aufgabe 6: Oberfläche
+## Task 6: Interface
 
-**Dateien:** `core/app.py`, `main.py`
+**Files:** `core/app.py`, `main.py`
 
-**Nutzt:** alles aus den Aufgaben 1–5
-**Stellt bereit:** `run(root: Path, config_path: Path) -> None`
+**Uses:** everything from tasks 1–5
+**Provides:** `run(root: Path, config_path: Path) -> None`
 
 ```
 ┌ Beatfinder ──────────────────────────────────────────────┐
 │ Name [ was            ]  BPM [ 130-150 ]  Key [ gmin ▾ ] │
-│                                     [Leeren] [Neu scannen]│
+│                                         [Clear] [Rescan] │
 ├──────────────────────────────────────────────────────────┤
-│ Name                      BPM   Key    Ordner             │
-│ was geht 140bpm gmin      140   gmin   Beats/FL 25.2 …    │
-│ was geht 140bpm gmin_2    140   gmin   Beats/FL 25.2 …    │
+│ Name                      BPM   Key    Folder            │
+│ was geht 140bpm gmin      140   gmin   Beats/FL 25.2 …   │
+│ was geht 140bpm gmin_2    140   gmin   Beats/FL 25.2 …   │
 ├──────────────────────────────────────────────────────────┤
-│ [▶ Anhören] [■ Stopp]  Lautstärke ──●──  [Im Explorer zeigen] │
-│ 2 Treffer                                                 │
+│ [▶ Play] [■ Stop]  Volume ──●──       [Show in Explorer] │
+│ 2 matches                                                │
 └──────────────────────────────────────────────────────────┘
 ```
 
-**Verhalten**
-- Die Trefferliste aktualisiert sich beim Tippen, etwa 200 ms nach der letzten Eingabe.
-- Alles leer: Liste leer, Hinweis `Gib einen Namen, BPM oder Key ein.`
-- BPM ungültig: Hinweis `BPM bitte als 140 oder 130-150 eingeben.`, kein Popup.
-- Keine Treffer: `Kein Beat gefunden.`
-- **Tasten in der Liste:** Leertaste spielt ab oder stoppt, Pfeiltasten wechseln den Beat. Läuft gerade eine Vorschau, spielt sofort der neu gewählte Beat. Enter und Doppelklick öffnen den Explorer.
-- Die Leertaste gilt nur in der Liste, damit man im Namensfeld normal Leerzeichen tippen kann.
-- Der Explorer öffnet sich nur auf Doppelklick, Enter oder Button, nicht schon beim Anklicken. Dabei stoppt die Vorschau.
-- Scan läuft in einem Thread. Das Ergebnis kommt über eine `queue.Queue` zurück, abgefragt mit `root.after`. Der Thread fasst keine tkinter-Elemente an.
-- Statuszeile während des Scans: `Suche Beats …`, danach `<Anzahl> Beats geladen`, bei fehlenden Ordnern zusätzlich `Nicht gefunden: Collabs`.
-- `Neu scannen` liest auch `config.json` neu ein.
-- `ConfigError` und `PreviewError` erscheinen als verständliche Meldung, das Fenster bleibt offen.
-- Beim Schließen `Preview.close()` aufrufen.
+**Behaviour**
+- The result list updates while typing, about 200 ms after the last input.
+- Everything empty: empty list, hint `Enter a name, BPM or key.`
+- Invalid BPM: hint `Enter the BPM as 140 or 130-150.`, no popup.
+- No results: `No beat found.`
+- **Keys in the list:** Space plays or stops, the arrow keys change the beat. If a preview is running, the newly selected beat plays immediately. Enter and double-click open Explorer.
+- Space only applies in the list, so spaces can be typed normally in the name field.
+- Explorer only opens on double-click, Enter or the button, not on a single click. The preview stops when it opens.
+- The scan runs in a thread. The result comes back through a `queue.Queue`, polled with `root.after`. The thread does not touch any tkinter elements.
+- Status line during the scan: `Looking for beats…`, then `<number> beats loaded`, for missing folders also `Not found: Collabs`.
+- `Rescan` also reads `config.json` again.
+- `ConfigError` and `PreviewError` appear as an understandable message, the window stays open.
+- Call `Preview.close()` on close.
 
-**Stick-Ordner bestimmen (`main.py`):** `--root <Pfad>`, falls angegeben. Sonst als `.exe` (`sys.frozen`) der Ordner von `sys.executable`, sonst der Projektordner. `config.json` liegt immer neben dem Programm, `--root` ändert daran nichts.
+**Determine the stick folder (`main.py`):** `--root <path>` if given. Otherwise, as an `.exe` (`sys.frozen`), the folder of `sys.executable`, otherwise the project folder. `config.json` is always next to the program, `--root` does not change that.
 
-- [ ] **Umsetzen**
-- [ ] **Alle Tests:** `python -m pytest -v` → alle grün
-- [ ] **Am echten Stick prüfen:** `python main.py --root F:\` (Laufwerk anpassen). Die `config.json` kommt dabei aus dem Projektordner, auf den Stick wird nichts geschrieben.
-  - Name `gameboy` → Treffer aus `FL 25.2 Beats`, keiner aus `FL 25 Beats`
-  - BPM `140-150`, Key `f#min` → unter anderem `Lay Down 143bpm f#min Premix` und `drillish 145bpm f#min`
-  - Kein Treffer aus `Backup`, `Audio`, `Samples` oder `!STEMS`
-  - Während der Vorschau mit den Pfeiltasten durchwechseln, danach stoppen
+- [ ] **Implement**
+- [ ] **All tests:** `python -m pytest -v` → all green
+- [ ] **Check with the real stick:** `python main.py --root F:\` (adjust the drive). `config.json` comes from the project folder, nothing is written to the stick.
+  - Name `gameboy` → results from `FL 25.2 Beats`, none from `FL 25 Beats`
+  - BPM `140-150`, key `f#min` → among others `Lay Down 143bpm f#min Premix` and `drillish 145bpm f#min`
+  - No result from `Backup`, `Audio`, `Samples` or `!STEMS`
+  - Switch beats with the arrow keys during the preview, then stop
 - [ ] **Commit:** `add beatfinder window`
 
-## Aufgabe 7: `.exe` bauen und auf den Stick legen
+## Task 7: Build the `.exe` and put it on the stick
 
-**Dateien:** `build_windows.bat`, `README.md`
+**Files:** `build_windows.bat`, `README.md`
 
-- [ ] **`build_windows.bat` schreiben:** `python -m PyInstaller --onefile --windowed --name Beatfinder main.py`, danach `config.json` nach `dist\` kopieren
-- [ ] **Bauen** → `dist\Beatfinder.exe` und `dist\config.json` sind da
-- [ ] **Nachfragen, bevor etwas auf den Stick kopiert wird.** Dann beide Dateien nach ganz oben kopieren. Eine vorhandene `config.json` nicht überschreiben.
-- [ ] **Vom Stick starten:** Doppelklick auf `Beatfinder.exe`, suchen, anhören, im Explorer zeigen. Danach Programm schließen und den Stick auswerfen, das muss ohne Meldung klappen.
-- [ ] **`README.md` schreiben:** Start, Suche, Tasten, `config.json` erklärt, neu bauen
+- [ ] **Write `build_windows.bat`:** `python -m PyInstaller --onefile --windowed --name Beatfinder main.py`, then copy `config.json` to `dist\`
+- [ ] **Build** → `dist\Beatfinder.exe` and `dist\config.json` exist
+- [ ] **Ask before copying anything to the stick.** Then copy both files to the top level. Do not overwrite an existing `config.json`.
+- [ ] **Start from the stick:** double-click `Beatfinder.exe`, search, listen, show in Explorer. Then close the program and eject the stick, this must work without a message.
+- [ ] **Write `README.md`:** start, search, keys, explain `config.json`, rebuild
 - [ ] **Commit:** `add windows build and readme`
 
 ---
 
-## Fertig, wenn
+## Done when
 
-- Doppelklick auf `Beatfinder.exe` am Stick genügt, ohne Installation.
-- Jede Kombination aus Name, BPM und Key funktioniert, ganz leer kommt der Hinweis.
-- `FL 25 Beats` wird in jeder Schreibweise übersprungen, `FL 25.2 Beats` nicht.
-- Anhören, Durchwechseln und Im-Explorer-Zeigen funktionieren mit Maus und Tastatur.
-- Alle Tests sind grün und an den Beat-Dateien wurde nichts verändert.
+- A double-click on `Beatfinder.exe` on the stick is enough, without installation.
+- Every combination of name, BPM and key works, and the hint appears when everything is empty.
+- `FL 25 Beats` is skipped in every spelling, `FL 25.2 Beats` is not.
+- Listening, switching and showing in Explorer work with mouse and keyboard.
+- All tests are green and nothing about the beat files was changed.
