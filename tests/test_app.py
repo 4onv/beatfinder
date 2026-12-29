@@ -454,6 +454,39 @@ def test_playing_beat_can_be_stopped_when_it_is_filtered_out(app):
     assert app.player_title.get() == "Gameboy 160bpm bmin"
     app.play_button.invoke()
     assert app.preview.is_playing is False
+    assert app.player_title.get() == "Gameboy 160bpm bmin"
+
+
+def test_playing_beat_can_be_shown_in_explorer_when_it_is_filtered_out(app, opened):
+    find(app, "gameboy")
+    press(app, "<space>")
+    find(app, "nothing like this")
+    app.folder_button.invoke()
+    assert opened == ["Gameboy 160bpm bmin"]
+    assert app.preview.is_playing is False
+
+
+def test_hidden_beat_stays_in_the_player_after_showing_it_in_explorer(app, opened):
+    find(app, "gameboy")
+    press(app, "<space>")
+    find(app, "nothing like this")
+    app.folder_button.invoke()
+    assert app.player_title.get() == "Gameboy 160bpm bmin"
+    app.folder_button.invoke()
+    assert opened == ["Gameboy 160bpm bmin"] * 2
+    app.play_button.invoke()
+    assert app.preview.played == ["Gameboy 160bpm bmin"] * 2
+
+
+def test_selecting_another_beat_replaces_the_hidden_one_in_the_player(app):
+    find(app, "gameboy")
+    press(app, "<space>")
+    find(app, "was geht")
+    app.play_button.invoke()
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    assert app.player_title.get() == "was geht 140bpm gmin"
+    find(app, "nothing like this")
     assert app.player_title.get() == "No beat selected"
 
 

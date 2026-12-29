@@ -19,6 +19,7 @@ from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
 from core.search import Query, parse_bpm_range, search
+from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
 )
@@ -75,6 +76,7 @@ class App:
         self.rows: dict[str, Beat] = {}
         self.order = ("date", True)
         self.playing: Beat | None = None
+        self.kept: Beat | None = None  # stopped while a search hid it, stays in the player
         self.dragged_to: float | None = None
         self.scanning = False
         self.search_job: str | None = None
@@ -334,6 +336,7 @@ class App:
             self._show_error(str(error))
             return
         self.stop()
+        self.kept = None
         self.root = None
         self.rescan()
 
@@ -504,13 +507,12 @@ class App:
         if playing_row:
             self.tree.item(playing_row, text=PLAYING_MARK)
 
-        selected = self.selected_beat()
-        beat = self.playing or selected
+        beat = self.playing or self.selected_beat() or self.kept
         self.player_title.set(beat.name if beat else NOTHING_SELECTED)
         details = (f"{beat.bpm} BPM" if beat.bpm else "", beat.key) if beat else ()
         self.player_details.set(" · ".join(detail for detail in details if detail))
         self.play_button.state(["!disabled" if beat else "disabled", "selected" if self.playing else "!selected"])
-        self.folder_button.state(["!disabled" if selected else "disabled"])
+        self.folder_button.state(["!disabled" if beat else "disabled"])
         self._update_progress()
 
     def _update_progress(self) -> None:
@@ -560,7 +562,7 @@ class App:
         self.name_entry.focus_set()
 
     def play(self) -> None:
-        beat = self.selected_beat()
+        beat = self.selected_beat() or self.kept
         if not beat:
             return
         self.dragged_to = None
@@ -581,6 +583,8 @@ class App:
 
     def stop(self) -> None:
         self.preview.stop()
+        if self.playing and not self.selected_beat():
+            self.kept = self.playing
         self.playing = None
         self.dragged_to = None
         self._update_player()
@@ -592,7 +596,7 @@ class App:
             self.play()
 
     def open_folder(self) -> None:
-        beat = self.selected_beat()
+        beat = self.selected_beat() or self.playing or self.kept  # a search can hide the playing beat
         if not beat:
             return
         self.stop()
@@ -607,6 +611,8 @@ class App:
 
     def _on_select(self, _) -> None:
         beat = self.selected_beat()
+        if beat:
+            self.kept = None
         if beat and self.playing and self.preview.is_playing and beat.path != self.playing.path:
             self.play()
         else:
@@ -681,6 +687,9 @@ class App:
 
 def run(root: Path | None, config_path: Path) -> None:
     if sys.platform == "win32":
+        if not claim(TITLE):
+            show_window(TITLE)
+            return
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
         # Otherwise the taskbar shows the Python icon when Beatfinder runs without the .exe.
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(TITLE)
