@@ -1251,3 +1251,12 @@ def test_all_columns_fit_into_the_window(app, size):
 @pytest.mark.parametrize("modified, expected", [(NOON, "2026-12-28"), (0.0, ""), (-1e11, ""), (1e12, "")])
 def test_impossible_file_dates_are_left_empty(modified, expected):
     assert app_module.format_date(modified) == expected
+
+
+def test_mouse_wheel_over_a_closed_dropdown_changes_nothing(app):
+    app.marks.add_tag(app.beats[0], "sad")
+    app._update_tag_filter()
+    for dropdown in (app.key_filter, app.tag_filter):
+        dropdown.event_generate("<MouseWheel>", delta=-120)
+    settle(app)
+    assert (app.key.get(), app.tag.get(), len(rows(app))) == ("", "All tags", 3)

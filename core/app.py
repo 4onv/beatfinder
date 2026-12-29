@@ -181,11 +181,13 @@ class App:
         for column, variable in ((1, self.bpm), (2, self.bpm_to)):
             ttk.Entry(fields, textvariable=variable, width=7, font=text_font).grid(
                 row=1, column=column, sticky="ns", padx=(gap, 0))
-        ttk.Combobox(
-            fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font,
-        ).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
+        self.key_filter = ttk.Combobox(
+            fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font)
+        self.key_filter.grid(row=1, column=3, sticky="ns", padx=(gap, 0))
         ttk.Button(fields, text="Clear", command=self.clear).grid(row=1, column=4, sticky="ns", padx=(gap, 0))
         self._build_filters(fields, gap).grid(row=2, column=0, columnspan=5, sticky="ew", pady=(gap, 0))
+        for dropdown in (self.key_filter, self.tag_filter):
+            dropdown.bind("<MouseWheel>", lambda _: "break")  # Tk would choose the next entry
         return fields
 
     def _build_filters(self, fields: ttk.Frame, gap: int) -> ttk.Frame:
