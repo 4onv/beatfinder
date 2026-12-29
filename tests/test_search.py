@@ -62,9 +62,9 @@ def test_beat_without_values_only_matches_by_name():
 
 
 @pytest.mark.parametrize("name", ["", "  ", "!!!"])
-def test_empty_query_finds_nothing(name):
+def test_empty_query_finds_everything(name):
     assert Query(name, None, None).is_empty is True
-    assert found(make_beats("a 140bpm gmin"), name) == []
+    assert found(make_beats("a 140bpm gmin"), name) == ["a 140bpm gmin"]
 
 
 def test_symbols_beside_other_filters_are_ignored():

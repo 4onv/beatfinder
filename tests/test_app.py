@@ -1,4 +1,5 @@
 import json
+import os
 import time
 import tkinter as tk
 
@@ -7,6 +8,8 @@ import pytest
 from core import app as app_module
 from core.app import App
 from core.preview import PreviewError
+
+NOON = 1798455600  # 2026-12-28, midday in Europe
 
 
 class SilentPreview:
@@ -69,12 +72,17 @@ def opened(monkeypatch):
     return paths
 
 
+def add_beat(stick, name, days_old, folder=None):
+    file = stick / "Beats" / (folder or name) / f"{name}.mp3"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.touch()
+    os.utime(file, (NOON - days_old * 86400,) * 2)
+
+
 @pytest.fixture
 def stick(tmp_path):
-    for name in ["was geht 140bpm gmin", "was geht 140bpm gmin_2", "Gameboy 160bpm bmin"]:
-        file = tmp_path / "Beats" / name / f"{name}.mp3"
-        file.parent.mkdir(parents=True)
-        file.touch()
+    for days_old, name in enumerate(["Gameboy 160bpm bmin", "was geht 140bpm gmin", "was los 140bpm gmin"]):
+        add_beat(tmp_path, name, days_old)
     (tmp_path / "config.json").write_text('{"search_folders": ["Beats"]}', encoding="utf-8")
     return tmp_path
 
@@ -120,15 +128,124 @@ def press(app, key):
     app.window.update()
 
 
-def test_starts_empty_with_hint_and_count(app):
-    assert rows(app) == []
-    assert app.status.get() == "Enter a name, BPM or key."
+def rescan(app):
+    app.rescan()
+    wait(app, lambda: not app.scanning)
+
+
+def click(app, row, column):
+    app.window.update()
+    x, y, width, height = app.tree.bbox(row, column)
+    click_at(app, x + width // 2, y + height // 2)
+
+
+def click_at(app, x, y):
+    app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
+    app.tree.event_generate("<ButtonRelease-1>", x=x, y=y)
+    app.window.update()
+
+
+def click_heading(app, column):
+    app.tree.tk.call(*app.tree.tk.splitlist(app.tree.heading(column, "command")))
+    app.window.update()
+
+
+def names_below(app, row):
+    return [app.tree.set(child, "name") for child in app.tree.get_children(row)]
+
+
+def headings(app):
+    return [app.tree.heading(column, "text") for column in ("name", "bpm", "key", "folder", "date")]
+
+
+@pytest.fixture
+def versions(app, stick):
+    add_beat(stick, "Gameboy 160bpm bmin_2", 5, "Gameboy 160bpm bmin")
+    add_beat(stick, "Gameboy 160bpm bmin_3", -1, "Gameboy 160bpm bmin")
+    rescan(app)
+    return app.tree.get_children()[0]
+
+
+def test_starts_with_every_beat_newest_first(app):
+    assert rows(app) == ["Gameboy 160bpm bmin", "was geht 140bpm gmin", "was los 140bpm gmin"]
+    assert app.tree.set(app.tree.get_children()[0], "date") == "2026-12-28"
+    assert app.status.get() == "3 beats"
     assert app.scan_status.get() == "3 beats loaded"
+
+
+def test_versions_share_one_row_led_by_the_newest(app, versions):
+    assert rows(app) == ["Gameboy 160bpm bmin_3", "was geht 140bpm gmin", "was los 140bpm gmin"]
+    assert names_below(app, versions) == ["Gameboy 160bpm bmin", "Gameboy 160bpm bmin_2"]
+    assert app.tree.set(versions, "versions") == "+2"
+    assert app.status.get() == "3 beats · 5 files"
+    find(app, "gameboy")
+    assert app.status.get() == "1 match · 3 files"
+
+
+def test_click_on_the_version_count_opens_and_closes_the_group(app, versions):
+    click(app, versions, "versions")
+    assert app.tree.item(versions, "open")
+    click(app, versions, "versions")
+    assert not app.tree.item(versions, "open")
+    assert app.selected_beat() is None
+
+
+def test_closing_a_group_selects_its_newest_version_instead_of_a_hidden_one(app, versions):
+    click(app, versions, "versions")
+    click(app, app.tree.get_children(versions)[1], "name")
+    assert app.selected_beat().name == "Gameboy 160bpm bmin_2"
+    click(app, versions, "versions")
+    assert app.selected_beat().name == "Gameboy 160bpm bmin_3"
+
+
+def test_explorer_does_not_open_the_group(app, versions, opened):
+    press(app, "<Home>")
+    press(app, "<Return>")
+    click(app, versions, "name")
+    click(app, versions, "name")
+    assert opened == ["Gameboy 160bpm bmin_3"] * 2
+    assert not app.tree.item(versions, "open")
+
+
+def test_arrow_keys_reach_the_versions(app, versions):
+    press(app, "<Home>")
+    press(app, "<Right>")
+    press(app, "<Down>")
+    press(app, "<space>")
+    assert app.preview.played == ["Gameboy 160bpm bmin"]
+
+
+def test_open_group_stays_open_after_sorting(app, versions):
+    press(app, "<Home>")
+    press(app, "<Right>")
+    click_heading(app, "name")
+    row = app.tree.get_children()[0]
+    assert app.tree.set(row, "name") == "Gameboy 160bpm bmin_3" and app.tree.item(row, "open")
+
+
+def test_click_on_a_heading_sorts_and_a_second_click_reverses(app):
+    assert headings(app) == ["NAME", "BPM", "KEY", "FOLDER", "DATE ▼"]
+    click_heading(app, "bpm")
+    assert rows(app)[-1] == "Gameboy 160bpm bmin"
+    assert headings(app)[1] == "BPM ▲"
+    click_heading(app, "bpm")
+    assert rows(app)[0] == "Gameboy 160bpm bmin"
+    find(app, "was")
+    assert headings(app) == ["NAME", "BPM ▼", "KEY", "FOLDER", "DATE"]
+
+
+def test_two_quick_clicks_on_a_heading_reverse_the_order(app, opened):
+    app.window.update()
+    x, y, width, _ = app.tree.bbox(app.tree.get_children()[0], "bpm")
+    for _ in range(2):
+        click_at(app, x + width // 2, y // 2)
+    assert headings(app)[1] == "BPM ▼"
+    assert opened == []
 
 
 def test_typing_filters_the_list(app):
     find(app, "was")
-    assert rows(app) == ["was geht 140bpm gmin", "was geht 140bpm gmin_2"]
+    assert rows(app) == ["was geht 140bpm gmin", "was los 140bpm gmin"]
     assert app.status.get() == "2 matches"
     find(app, "was", key="bmin")
     assert rows(app) == []
@@ -145,7 +262,7 @@ def test_clear_empties_all_fields(app):
     find(app, "was", "140", "gmin")
     app.clear()
     settle(app)
-    assert (app.name.get(), app.bpm.get(), app.key.get(), rows(app)) == ("", "", "", [])
+    assert (app.name.get(), app.bpm.get(), app.key.get(), len(rows(app))) == ("", "", "", 3)
 
 
 def test_space_toggles_and_arrows_switch_the_preview(app):
@@ -156,7 +273,7 @@ def test_space_toggles_and_arrows_switch_the_preview(app):
     assert app.preview.played == []
     press(app, "<space>")
     press(app, "<Up>")
-    assert app.preview.played == ["was geht 140bpm gmin_2", "was geht 140bpm gmin"]
+    assert app.preview.played == ["was los 140bpm gmin", "was geht 140bpm gmin"]
     press(app, "<space>")
     assert app.preview.is_playing is False
 
@@ -175,8 +292,8 @@ def test_narrowing_the_search_keeps_the_playing_beat_selected(app):
     app.window.update()
     app.play()
     find(app, "was", "140")
-    assert app.selected_beat().name == "was geht 140bpm gmin_2"
-    assert app.preview.played == ["was geht 140bpm gmin_2"]
+    assert app.selected_beat().name == "was los 140bpm gmin"
+    assert app.preview.played == ["was los 140bpm gmin"]
 
 
 def test_preview_error_is_shown(app, errors):
@@ -225,7 +342,7 @@ def test_playing_beat_is_marked_until_it_stops(app):
     press(app, "<space>")
     assert marked(app) == ["was geht 140bpm gmin"]
     press(app, "<Down>")
-    assert marked(app) == ["was geht 140bpm gmin_2"]
+    assert marked(app) == ["was los 140bpm gmin"]
     press(app, "<space>")
     assert marked(app) == []
 
@@ -245,7 +362,7 @@ def test_mark_survives_a_new_search(app):
     find(app, "gameboy")
     assert marked(app) == []
     find(app, "was")
-    assert marked(app) == ["was geht 140bpm gmin_2"]
+    assert marked(app) == ["was los 140bpm gmin"]
 
 
 def test_play_button_toggles_the_preview(app):
@@ -276,7 +393,6 @@ def test_player_shows_the_selected_beat(app):
 
 
 def test_hint_is_only_shown_without_results(app):
-    assert app.hint.winfo_manager() == "place"
     find(app, "was")
     assert app.hint.winfo_manager() == ""
     find(app, "nothing like this")
@@ -387,7 +503,7 @@ def test_first_start_asks_for_the_folder_and_remembers_it(start, stick, monkeypa
     app.choose_button.invoke()
     wait(app, lambda: not app.scanning)
     assert app.scan_status.get() == "3 beats loaded"
-    assert app.status.get() == "Enter a name, BPM or key."
+    assert app.status.get() == "3 beats"
     assert app.choose_button.winfo_manager() == ""
     app.close()
     assert start().scan_status.get() == "3 beats loaded"

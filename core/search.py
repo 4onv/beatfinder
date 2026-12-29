@@ -35,8 +35,6 @@ class Query:
 
 
 def search(beats: list[Beat], query: Query) -> list[Beat]:
-    if query.is_empty:
-        return []
     words = query.words
     return [beat for beat in beats if _matches(beat, words, query)]
 

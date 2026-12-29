@@ -3,17 +3,19 @@ import queue
 import sys
 import threading
 import tkinter as tk
+from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from core.config import Config, ConfigError, load_config, remember_beats_folder
 from core.explorer import show_in_explorer
+from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
 from core.search import Query, parse_bpm_input, search
-from core.theme import ACCENT_LIGHT, BACKGROUND, HOVER, STRIPE, darken_title_bar, load_theme
+from core.theme import ACCENT_LIGHT, BACKGROUND, HOVER, MUTED, STRIPE, darken_title_bar, load_theme
 
 TITLE = "Beatfinder"
 SEARCH_DELAY_MS = 50
@@ -22,19 +24,24 @@ PREVIEW_POLL_MS = 100
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
 
-HINT_EMPTY = "Enter a name, BPM or key."
 HINT_BPM = "Enter the BPM as 140 or 130-150."
 ASK_FOLDER = "Where are your beats?\nChoose the folder or USB stick they are on."
 NOTHING_SELECTED = "No beat selected"
 NO_TIME = "–:––"
 
 PLAYING_MARK = "▶"
+VERSION_MARK = "└"
+SORTABLE = {"name": "NAME", "bpm": "BPM", "key": "KEY", "folder": "FOLDER", "date": "DATE"}
 ICON_MUSIC = "\uec4f"
 ICON_VOLUME = "\ue767"
 
 
 def count(number: int, singular: str, plural: str) -> str:
     return f"{number} {singular if number == 1 else plural}"
+
+
+def format_date(modified: float) -> str:
+    return date.fromtimestamp(modified).isoformat() if modified else ""
 
 
 def format_time(seconds: float) -> str:
@@ -52,6 +59,7 @@ class App:
         self.folder_problem = ""
         self.beats: list[Beat] = []
         self.rows: dict[str, Beat] = {}
+        self.order = ("date", True)
         self.playing: Beat | None = None
         self.dragged_to: float | None = None
         self.scanning = False
@@ -62,7 +70,7 @@ class App:
         self.bpm = tk.StringVar(window)
         self.key = tk.StringVar(window)
         self.volume = tk.DoubleVar(window, START_VOLUME)
-        self.status = tk.StringVar(window, HINT_EMPTY)
+        self.status = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
         self.player_title = tk.StringVar(window)
         self.player_details = tk.StringVar(window)
@@ -87,7 +95,7 @@ class App:
         window.title(TITLE)
         window.iconphoto(False, theme.window_icon)
         window.configure(background=BACKGROUND)
-        window.geometry(f"{line * 60}x{line * 40}")
+        window.geometry(f"{line * 68}x{line * 42}")
         window.minsize(line * 46, line * 27)
         window.columnconfigure(0, weight=1)
         window.rowconfigure(2, weight=1)
@@ -140,16 +148,21 @@ class App:
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(
-            table, columns=("name", "bpm", "key", "folder"), show="tree headings", selectmode="browse",
+            table, columns=("name", "bpm", "key", "folder", "versions", "date"), show="tree headings", selectmode="browse",
+            displaycolumns=("name", "versions", "bpm", "key", "folder", "date"),
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
-        for column, title, width, stretch in (
-            ("name", "NAME", 22, True), ("bpm", "BPM", 4, False), ("key", "KEY", 5, False), ("folder", "FOLDER", 20, True),
+        for column, width, stretch in (
+            ("name", 22, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("folder", 18, True),
+            ("date", 7, False),
         ):
-            self.tree.heading(column, text=title, anchor="w")
             self.tree.column(column, width=line * width, minwidth=line * 3, stretch=stretch, anchor="w")
+        for column in SORTABLE:
+            self.tree.heading(column, anchor="w", command=lambda column=column: self.sort_by(column))
+        self._show_order()
         # The tag created first wins, so hovering has to come before the stripes.
         self.tree.tag_configure("playing", foreground=ACCENT_LIGHT)
+        self.tree.tag_configure("version", foreground=MUTED)
         self.tree.tag_configure("hover", background=HOVER)
         self.tree.tag_configure("odd", background=STRIPE)
         scrollbar = ttk.Scrollbar(table, command=self.tree.yview)
@@ -167,7 +180,8 @@ class App:
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.tree.bind("<FocusIn>", lambda _: self.window.after_idle(self._select_first))
         self.tree.bind("<space>", self._on_space)
-        self.tree.bind("<Return>", lambda _: self.open_folder())
+        self.tree.bind("<Return>", self._on_return)
+        self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
         self.tree.bind("<Leave>", lambda _: self._hover(""))
@@ -297,33 +311,67 @@ class App:
         except ValueError:
             self._show_beats([], HINT_BPM)
             return
-        if query.is_empty:
-            self._show_beats([], HINT_EMPTY)
-            return
         found = search(self.beats, query)
-        if found:
-            self._show_beats(found, count(len(found), "match", "matches"))
-        else:
+        if not found:
             self._show_beats([], "" if self.scanning else "No beat found.")
+            return
+        groups = sort_groups(group_beats(found), *self.order)
+        status = count(len(groups), "beat", "beats") if query.is_empty else count(len(groups), "match", "matches")
+        if len(found) > len(groups):
+            status += f" · {len(found)} files"
+        self._show_beats(groups, status)
 
-    def _show_beats(self, beats: list[Beat], status: str) -> None:
+    def sort_by(self, column: str) -> None:
+        current, descending = self.order
+        self.order = (column, not descending if column == current else column == "date")
+        self._show_order()
+        self.update_results()
+
+    def _show_order(self) -> None:
+        sorted_by, descending = self.order
+        for column, title in SORTABLE.items():
+            arrow = (" ▼" if descending else " ▲") if column == sorted_by else ""
+            self.tree.heading(column, text=title + arrow)
+
+    def _show_beats(self, groups: list[Group], status: str) -> None:
         selected = self.selected_beat()
+        opened = {group_key(self.rows[row]) for row in self.tree.get_children() if self._is_open(row)}
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
-        for index, beat in enumerate(beats):
-            row = self.tree.insert(
-                "", "end", values=(beat.name, beat.bpm or "", beat.key or "", beat.folder), tags=("odd",) if index % 2 else (),
-            )
-            self.rows[row] = beat
-            if selected and beat.path == selected.path:
+        for index, group in enumerate(groups):
+            stripe = ("odd",) if index % 2 else ()
+            others = len(group.others)
+            main = self._insert("", group.main, f"+{others}" if others else "", stripe)
+            for beat in group.others:
+                self._insert(main, beat, VERSION_MARK, ("version", *stripe))
+            if others and group_key(group.main) in opened:
+                self.tree.item(main, open=True)
+        if selected:
+            row = next((row for row, beat in self.rows.items() if beat.path == selected.path), None)
+            if row:
                 self._select(row)
         self.status.set(status)
         if self.folder_problem:
             self.choose_button.pack(pady=(self.line, 0))
         else:
             self.choose_button.pack_forget()
-        self._show_hint(not beats)
+        self._show_hint(not groups)
         self._update_player()
+
+    def _insert(self, parent: str, beat: Beat, versions: str, tags: tuple[str, ...]) -> str:
+        values = (beat.name, beat.bpm or "", beat.key or "", beat.folder, versions, format_date(beat.modified))
+        row = self.tree.insert(parent, "end", values=values, tags=tags)
+        self.rows[row] = beat
+        return row
+
+    def _is_open(self, row: str) -> bool:
+        return bool(self.tree.get_children(row)) and self.tree.tk.getboolean(self.tree.item(row, "open"))
+
+    def _toggle_group(self, row: str) -> None:
+        closing = self._is_open(row)
+        self.tree.item(row, open=not closing)
+        if closing and set(self.tree.selection()) & set(self.tree.get_children(row)):
+            self._select(row)
 
     def _show_hint(self, visible: bool) -> None:
         if visible:
@@ -451,9 +499,29 @@ class App:
         self.toggle()
         return "break"
 
-    def _on_double_click(self, event: tk.Event) -> None:
-        if self.tree.identify_row(event.y):
-            self.open_folder()
+    def _on_return(self, _) -> str:
+        self.open_folder()
+        return "break"  # otherwise Tk opens the group as well
+
+    def _cell(self, event: tk.Event) -> tuple[str, str]:
+        if self.tree.identify_region(event.x, event.y) not in ("cell", "tree"):
+            return "", ""
+        return self.tree.identify_row(event.y), self.tree.column(self.tree.identify_column(event.x), "id")
+
+    def _on_click(self, event: tk.Event) -> str | None:
+        row, column = self._cell(event)
+        if column == "versions" and self.tree.get_children(row):
+            self._toggle_group(row)
+            return "break"
+        return None
+
+    def _on_double_click(self, event: tk.Event) -> str | None:
+        if self._on_click(event):
+            return "break"
+        if not self._cell(event)[0]:
+            return None  # two quick clicks on a heading, Tk sorts twice
+        self.open_folder()
+        return "break"
 
     def _watch_preview(self) -> None:
         if self.playing and not self.preview.is_playing:

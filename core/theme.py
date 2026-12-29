@@ -206,6 +206,7 @@ class Theme:
     def _table(self) -> None:
         self.style.configure(
             "Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=round(self.line * 2.1),
+            indent=0,
         )
         self.style.map("Treeview", background=[("selected", SELECTED)], foreground=[])
         self.style.layout("Treeview", [("Treeview.treearea", {"sticky": "nsew"})])
