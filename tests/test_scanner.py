@@ -175,6 +175,11 @@ def test_is_excluded(name, patterns, expected):
 @pytest.mark.parametrize("stem, expected", [
     ("Destiny_SHORT", True),
     ("Destiny SHORT 2", True),
+    ("Destiny_SHORT_2", True),
+    ("SHORT TEMPER 140bpm", False),
+    ("LIFE IS SHORT 140bpm gmin", False),
+    ("LIFE IS SHORT 140", False),
+    ("Destiny_SHORT 140bpm gmin", False),
     ("short story 90bpm", False),
     ("Short 90bpm", False),
     ("SHORTY 90bpm", False),

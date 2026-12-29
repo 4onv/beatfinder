@@ -70,7 +70,7 @@ The bar at the bottom shows how far the beat has played. Click it to jump to a p
 ## What is not shown
 
 - Folders from `exclude_folders`
-- YouTube Shorts, which are files with `SHORT` in capital letters (`Destiny_SHORT.mp3`)
+- YouTube Shorts, which are files with `SHORT` in capital letters at the end of the name (`Destiny_SHORT.mp3`). A version number may follow (`Destiny_SHORT_2.mp3`). Anywhere else `SHORT` is part of the title, so `LIFE IS SHORT 140bpm gmin.mp3` is listed.
 - Duplicate file names: each name is listed only once, with its newest file, no matter which folder it is in. If a beat exists as mp3 and wav, the mp3 is listed, unless it is more than 10 minutes older than the wav.
 
 If Windows cannot read a folder, for example because the USB stick is damaged or access is denied, Beatfinder still lists all other beats. The top right then says how many folders could not be read, and `Show folders` lists them. If the whole stick disappears during the search, Beatfinder tells you instead of showing half a list.

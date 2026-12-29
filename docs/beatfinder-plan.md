@@ -30,8 +30,8 @@
 - Which subfolders are skipped, no matter how deep they are. Small differences in spelling do not matter. A `*` at the end means "starts with".
 
 **Hidden automatically**
-- YouTube Shorts: files with `SHORT` in capital letters as a separate word (`Destiny_SHORT.mp3`). `short`, `Short` and `SHORTY` stay.
-- Duplicate file names: each name appears only once, compared without extension and case, across all search folders. The format listed first in `extensions` wins. For the same format, the alphabetically first path wins.
+- YouTube Shorts: files with `SHORT` in capital letters as a separate word at the end of the name (`Destiny_SHORT.mp3`), optionally followed by a version number of one or two digits (`Destiny_SHORT_2.mp3`). `SHORT` anywhere else, `short`, `Short` and `SHORTY` stay.
+- Duplicate file names: each name appears only once, compared without extension and case, across all search folders. The newest file wins. Files changed at most 10 minutes before the newest one count as the same export: among them the format listed first in `extensions` wins, then the newer file, then the alphabetically first path.
 
 **Not included:** calculating BPM/key from the audio, renaming, moving or deleting files, searching FLP files, creating music.
 
@@ -227,8 +227,8 @@ Use `os.walk` and remove excluded folders directly from `dirnames`, so they are 
   - `test_folder_named_like_audio_file_is_not_a_beat`: a **folder** called `bittersweet.wav` is not a result.
   - `test_missing_search_folder_is_reported`: `missing_folders == ["Collabs"]`, beats from the other folders are there.
   - `Stem*` skips `!STEMS LONG GONE`, `!STEM` and `stems`, but not `Vocal Stems`. `*` and `!!!` exclude nothing.
-  - `Destiny_SHORT.mp3` is missing, `short story 90bpm.mp3` and `SHORTY 90bpm.mp3` are there.
-  - The same name as mp3 and wav gives one result (mp3). If `wav` comes first in `extensions`, the wav wins. `x_2` is kept next to `x`.
+  - `Destiny_SHORT.mp3` is missing, `LIFE IS SHORT 140bpm gmin.mp3`, `short story 90bpm.mp3` and `SHORTY 90bpm.mp3` are there.
+  - The same name as mp3 and wav from one export gives one result (mp3). If `wav` comes first in `extensions`, the wav wins. If one file is more than 10 minutes newer, it wins. `x_2` is kept next to `x`.
 - [ ] **Run the tests:** `python -m pytest tests/test_scanner.py -v` → fails
 - [ ] **Implement**
 - [ ] **Run the tests** → all green

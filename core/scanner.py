@@ -11,7 +11,7 @@ from core.text import normalize
 
 SYSTEM_FOLDERS = ["$RECYCLE.BIN", "System Volume Information"]
 SAME_EXPORT = 10 * 60  # seconds, FL Studio can write the mp3 and wav of one export a little apart
-SHORT = re.compile(r"(?<![A-Za-z])SHORT(?![A-Za-z])")
+SHORT = re.compile(r"(?<![A-Za-z])SHORT([ _]?[0-9]{1,2})?$")  # at the end, up to two digits are a version and not a BPM
 
 
 @dataclass(frozen=True)
