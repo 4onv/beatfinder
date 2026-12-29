@@ -26,6 +26,13 @@ Without a search, Beatfinder shows all beats, the last changed one first. Click 
 
 `Random beat` plays any beat from the current list.
 
+With `Autoplay` next to the volume, the next beat in the list plays when one ends, in the order you see. It continues after a random beat too.
+
+- Older versions are played only if their group is open.
+- Files that cannot be played are skipped.
+- The preview stops after the last beat, or if a search has hidden the playing beat.
+- Autoplay is off each time Beatfinder starts.
+
 ## Searching
 
 Fill in one or more fields. Several fields apply together.

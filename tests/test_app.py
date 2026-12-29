@@ -18,6 +18,7 @@ class SilentPreview:
         self.played = []
         self.closed = False
         self.error = None
+        self.unplayable = set()
         self.length = 200
         self.position = 0
 
@@ -35,6 +36,8 @@ class SilentPreview:
     def play(self, path):
         if self.error:
             raise self.error
+        if path.stem in self.unplayable:
+            raise PreviewError("This file cannot be played.")
         self.current = path
         self.position = 0
         self.played.append(path.stem)
@@ -121,9 +124,18 @@ def find(app, name="", bpm="", key=""):
     settle(app)
 
 
+def focus(app, widget):
+    """Windows does not always hand over the focus at the first try, and it can take it back."""
+    def focused():
+        widget.focus_force()
+        app.window.update()
+        return str(app.window.tk.call("focus")) == str(widget)
+
+    wait(app, focused)
+
+
 def press(app, key):
-    app.tree.focus_force()
-    app.window.update()
+    focus(app, app.tree)
     app.tree.event_generate(key)
     app.window.update()
 
@@ -670,6 +682,161 @@ def test_unknown_length_is_not_seekable(app):
     mouse(app, "<ButtonRelease-1>", 0.5)
     assert app.preview.position == 0
     assert app.progress.get() == 0
+
+
+@pytest.fixture
+def autoplay(app):
+    app.autoplay_switch.invoke()
+    return app
+
+
+def play_row(app, row):
+    app.tree.selection_set(row)
+    app.window.update()
+    app.play()
+
+
+def end_beat(app):
+    """The beat ends by itself, and the app has the time to notice it."""
+    app.preview.current = None
+    let_time_pass(app)
+
+
+def let_time_pass(app):
+    end = time.monotonic() + 3 * app_module.PREVIEW_POLL_MS / 1000
+    wait(app, lambda: time.monotonic() > end)
+
+
+def test_autoplay_plays_the_next_beat_when_one_ends(autoplay):
+    play_row(autoplay, autoplay.tree.get_children()[0])
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["Gameboy 160bpm bmin", "was geht 140bpm gmin"]
+    assert autoplay.selected_beat().name == "was geht 140bpm gmin"
+    assert marked(autoplay) == ["was geht 140bpm gmin"]
+    assert autoplay.player_title.get() == "was geht 140bpm gmin"
+
+
+def test_autoplay_stops_after_the_last_beat(autoplay):
+    play_row(autoplay, autoplay.tree.get_children()[-1])
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["was los 140bpm gmin"]
+    assert autoplay.playing is None
+    assert autoplay.selected_beat().name == "was los 140bpm gmin"
+
+
+def test_without_autoplay_the_preview_stops_when_a_beat_ends(app):
+    assert app.autoplay.get() is False
+    play_row(app, app.tree.get_children()[0])
+    end_beat(app)
+    assert app.preview.played == ["Gameboy 160bpm bmin"]
+    assert app.playing is None
+    assert app.selected_beat().name == "Gameboy 160bpm bmin"
+
+
+@pytest.mark.parametrize("stop", [
+    lambda app: press(app, "<space>"),
+    lambda app: app.play_button.invoke(),
+    lambda app: press(app, "<Return>"),
+    lambda app: app.folder_button.invoke(),
+], ids=["space", "button", "enter", "explorer"])
+def test_autoplay_does_not_continue_after_stopping_by_hand(autoplay, stop):
+    play_row(autoplay, autoplay.tree.get_children()[0])
+    stop(autoplay)
+    let_time_pass(autoplay)
+    assert autoplay.preview.played == ["Gameboy 160bpm bmin"]
+    assert autoplay.playing is None
+
+
+@pytest.mark.parametrize("switched_on", [False, True])
+def test_stopping_in_the_moment_a_beat_ends_starts_nothing(app, switched_on):
+    app.autoplay.set(switched_on)
+    play_row(app, app.tree.get_children()[0])
+    app.preview.current = None
+    app.toggle()
+    let_time_pass(app)
+    assert app.preview.played == ["Gameboy 160bpm bmin"]
+    assert app.playing is None
+
+
+def test_autoplay_follows_the_search_and_the_order(autoplay):
+    find(autoplay, "was")
+    click_heading(autoplay, "name")
+    click_heading(autoplay, "name")
+    assert rows(autoplay) == ["was los 140bpm gmin", "was geht 140bpm gmin"]
+    play_row(autoplay, autoplay.tree.get_children()[0])
+    end_beat(autoplay)
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["was los 140bpm gmin", "was geht 140bpm gmin"]
+    assert autoplay.playing is None
+
+
+def test_autoplay_skips_the_versions_of_a_closed_group(autoplay, versions):
+    play_row(autoplay, versions)
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["Gameboy 160bpm bmin_3", "was geht 140bpm gmin"]
+
+
+def test_autoplay_plays_the_versions_of_an_open_group(autoplay, versions):
+    autoplay.tree.item(versions, open=True)
+    play_row(autoplay, versions)
+    for _ in range(3):
+        end_beat(autoplay)
+    assert autoplay.preview.played == [
+        "Gameboy 160bpm bmin_3", "Gameboy 160bpm bmin", "Gameboy 160bpm bmin_2", "was geht 140bpm gmin"]
+
+
+def test_autoplay_leaves_a_group_that_was_closed_by_a_search(autoplay, versions):
+    autoplay.tree.item(versions, open=True)
+    play_row(autoplay, autoplay.tree.get_children(versions)[0])
+    find(autoplay, "was")
+    find(autoplay)
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["Gameboy 160bpm bmin", "was geht 140bpm gmin"]
+
+
+def test_autoplay_stops_when_a_search_has_hidden_the_beat(autoplay):
+    find(autoplay, "gameboy")
+    press(autoplay, "<space>")
+    find(autoplay, "was")
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["Gameboy 160bpm bmin"]
+    assert autoplay.playing is None
+
+
+def test_autoplay_skips_files_that_cannot_be_played(autoplay, errors):
+    autoplay.preview.unplayable = {"was geht 140bpm gmin"}
+    play_row(autoplay, autoplay.tree.get_children()[0])
+    end_beat(autoplay)
+    assert autoplay.preview.played == ["Gameboy 160bpm bmin", "was los 140bpm gmin"]
+    assert autoplay.selected_beat().name == "was los 140bpm gmin"
+    assert errors == []
+
+
+def test_autoplay_stops_quietly_when_nothing_else_can_be_played(autoplay, errors):
+    autoplay.preview.unplayable = {"was geht 140bpm gmin", "was los 140bpm gmin"}
+    play_row(autoplay, autoplay.tree.get_children()[0])
+    end_beat(autoplay)
+    assert autoplay.playing is None
+    assert autoplay.selected_beat().name == "Gameboy 160bpm bmin"
+    assert errors == []
+
+
+def test_space_stops_the_beat_after_clicking_the_autoplay_switch(app):
+    play_row(app, app.tree.get_children()[0])
+    focus(app, app.autoplay_switch)
+    click_widget(app, app.autoplay_switch)
+    assert app.autoplay.get() is True
+    press_focused(app, "<space>")
+    assert app.preview.is_playing is False
+    assert app.autoplay.get() is True
+
+
+def test_player_fits_into_the_smallest_window(app):
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    player = app.folder_button.master
+    assert player.winfo_reqwidth() <= player.winfo_width()
+    assert app.autoplay_switch.winfo_width() >= app.autoplay_switch.winfo_reqwidth()
 
 
 @pytest.fixture

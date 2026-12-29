@@ -103,6 +103,7 @@ class App:
         self.incomplete = tk.BooleanVar(window)
         self.tag = tk.StringVar(window, ALL_TAGS)
         self.volume = tk.DoubleVar(window, START_VOLUME)
+        self.autoplay = tk.BooleanVar(window)
         self.status = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
         self.player_title = tk.StringVar(window)
@@ -255,7 +256,7 @@ class App:
     def _build_player(self, line: int, side: int) -> ttk.Frame:
         player = ttk.Frame(self.window, style="Player.TFrame", padding=(side, round(line * 0.8)))
         player.columnconfigure(1, weight=1)
-        self._build_progress(player, line).grid(row=0, column=0, columnspan=5, sticky="ew", pady=(0, line // 2))
+        self._build_progress(player, line).grid(row=0, column=0, columnspan=6, sticky="ew", pady=(0, line // 2))
         self.play_button = ttk.Button(player, style="Play.TButton", command=self.toggle)
         self.play_button.grid(row=1, column=0, rowspan=2)
         # width=1 keeps a long name from pushing the other controls out of the window.
@@ -263,14 +264,19 @@ class App:
             row=1, column=1, sticky="sew", padx=line)
         ttk.Label(player, textvariable=self.player_details, style="PlayerDetails.TLabel", width=1).grid(
             row=2, column=1, sticky="new", padx=line)
-        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=1, column=2, rowspan=2)
+        # Moving the focus to the list lets space stop the beat instead of flipping the switch again.
+        self.autoplay_switch = ttk.Checkbutton(
+            player, text="Autoplay", variable=self.autoplay, style="PlayerToggle.TCheckbutton",
+            command=lambda: self.tree.focus_set())
+        self.autoplay_switch.grid(row=1, column=2, rowspan=2, padx=(0, line))
+        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=1, column=3, rowspan=2)
         ttk.Scale(
             player, variable=self.volume, length=line * 7,
             command=lambda value: self.preview.set_volume(float(value)),
-        ).grid(row=1, column=3, rowspan=2, padx=(line // 2, side))
+        ).grid(row=1, column=4, rowspan=2, padx=(line // 2, side))
         self.folder_button = ttk.Button(
             player, text="Show in Explorer", style="Player.TButton", command=self.open_folder)
-        self.folder_button.grid(row=1, column=4, rowspan=2)
+        self.folder_button.grid(row=1, column=5, rowspan=2)
         return player
 
     def _build_progress(self, player: ttk.Frame, line: int) -> ttk.Frame:
@@ -564,10 +570,22 @@ class App:
         if row:
             self.tree.tk.call(self.tree, "tag", "add", tag, (row,))
 
+    def _playing_row(self) -> str:
+        return next((row for row, beat in self.rows.items() if self.playing and beat.path == self.playing.path), "")
+
+    def _row_below(self, row: str) -> str:
+        """The next row as the list is shown, so versions only count while their group is open."""
+        if self._is_open(row):
+            return self.tree.get_children(row)[0]
+        group = self.tree.parent(row)
+        if group and not self._is_open(group):
+            return self.tree.next(group)
+        return self.tree.next(row) or (group and self.tree.next(group))
+
     def _update_player(self) -> None:
         for row in self.tree.tag_has("playing"):
             self.tree.item(row, text="")
-        playing_row = next((row for row, beat in self.rows.items() if self.playing and beat.path == self.playing.path), "")
+        playing_row = self._playing_row()
         self._move_tag("playing", playing_row)
         if playing_row:
             self.tree.item(playing_row, text=PLAYING_MARK)
@@ -646,6 +664,21 @@ class App:
             self._select(random.choice(others or rows))
             self.play()
 
+    def _play_next(self) -> None:
+        """Skips files that cannot be played, an error message would interrupt the music."""
+        row = self._playing_row()  # empty if a search has hidden the beat
+        while row and (row := self._row_below(row)):
+            try:
+                self.preview.play(self.rows[row].path)
+            except PreviewError:
+                continue
+            self.playing = self.rows[row]
+            self.dragged_to = None
+            self._select(row)
+            self._update_player()
+            return
+        self.stop()
+
     def stop(self) -> None:
         self.preview.stop()
         if self.playing and not self.selected_beat():
@@ -655,7 +688,7 @@ class App:
         self._update_player()
 
     def toggle(self) -> None:
-        if self.preview.is_playing:
+        if self.playing:  # also in the moment after its end, before _watch_preview notices
             self.stop()
         else:
             self.play()
@@ -753,7 +786,10 @@ class App:
 
     def _watch_preview(self) -> None:
         if self.playing and not self.preview.is_playing:
-            self.stop()
+            if self.autoplay.get():
+                self._play_next()
+            else:
+                self.stop()
         elif self.playing:
             self._update_progress()
         self.window.after(PREVIEW_POLL_MS, self._watch_preview)
