@@ -251,6 +251,7 @@ class App:
         self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
+        self.tree.bind("<Triple-1>", self._on_more_clicks)
         self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
         self.tree.bind("<Leave>", lambda _: self._hover(""))
         return table
@@ -785,6 +786,12 @@ class App:
             return None  # two quick clicks on a heading, Tk sorts twice
         self.open_folder()
         return "break"
+
+    def _on_more_clicks(self, event: tk.Event) -> str | None:
+        """Tk runs <Double-1> again for every further quick click, unless there is a binding for <Triple-1>."""
+        if self._on_click(event) or self._cell(event)[0]:
+            return "break"
+        return None  # on a heading, Tk sorts again
 
     def _watch_preview(self) -> None:
         if self.playing and not self.preview.is_playing:

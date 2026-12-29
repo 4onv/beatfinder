@@ -255,6 +255,36 @@ def test_two_quick_clicks_on_a_heading_reverse_the_order(app, opened):
     assert opened == []
 
 
+@pytest.mark.parametrize("times", [2, 3, 4, 5])
+def test_quick_clicks_on_a_name_open_explorer_once(app, opened, times):
+    for _ in range(times):
+        click(app, app.tree.get_children()[0], "name")
+    assert opened == ["Gameboy 160bpm bmin"]
+
+
+def test_quick_clicks_on_a_star_count_one_by_one(app, opened):
+    for _ in range(3):
+        click(app, app.tree.get_children()[1], "star")
+    assert stars(app) == ["☆", "★", "☆"]
+    assert opened == []
+
+
+def test_quick_clicks_on_the_version_count_count_one_by_one(app, versions, opened):
+    for _ in range(3):
+        click(app, versions, "versions")
+    assert app.tree.item(versions, "open")
+    assert opened == []
+
+
+def test_three_quick_clicks_on_a_heading_sort_three_times(app, opened):
+    app.window.update()
+    x, y, width, _ = app.tree.bbox(app.tree.get_children()[0], "bpm")
+    for _ in range(3):
+        click_at(app, x + width // 2, y // 2)
+    assert headings(app)[1] == "BPM ▲"
+    assert opened == []
+
+
 def test_typing_filters_the_list(app):
     find(app, "was")
     assert rows(app) == ["was geht 140bpm gmin", "was los 140bpm gmin"]
