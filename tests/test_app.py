@@ -1069,6 +1069,15 @@ def test_scan_keeps_marks_of_beats_whose_bpm_was_not_recognized_before(app, stic
     assert app.marks.tags() == ["sad"] and errors == []
 
 
+def test_scan_keeps_marks_of_beats_whose_key_was_not_recognized_before(app, stick, errors):
+    add_beat(stick, "x 140bpm g#moll", -1)
+    (stick / "marks.json").write_text('{"x|140|": {"favourite": true, "up_to_date": true}}', encoding="utf-8")
+    rescan(app)
+    assert rows(app)[0] == "x 140bpm g#moll"
+    assert stars(app) == ["★", "☆", "☆", "☆"] and errors == []
+    assert '"x|140|g#min"' in (stick / "marks.json").read_text(encoding="utf-8")
+
+
 def fill(stick, name):
     """Gives the beat content, because empty files all look the same."""
     file = stick / "Beats" / name / f"{name}.mp3"

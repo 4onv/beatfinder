@@ -115,6 +115,41 @@ def test_marks_from_before_a_bpm_spelling_was_known_are_kept(marks, old_entry, b
     assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["x|140|gmin"]
 
 
+@pytest.mark.parametrize("old_entry, beat", [
+    ("x|140|", make("x 140bpm g#moll")),
+    ("x|140|", make("x bpm140 g#moll")),
+    ("x|140|", make("x 140bpm g♯min")),
+    ("xgmoll|140|", make("x g#moll 140bpm")),
+    ("x|140|", make("x_2", folder="x 140bpm g#moll")),
+])
+@pytest.mark.parametrize("bpm_spellings_known", [{}, {"up_to_date": False}, {"up_to_date": True}])
+def test_marks_from_before_a_key_spelling_was_known_are_kept(marks, old_entry, beat, bpm_spellings_known):
+    store(marks, {old_entry: SAD | bpm_spellings_known})
+    marks.carry_over([beat])
+    assert marks.get(beat) == reload(marks).get(beat) == Mark(True, ("sad",))
+    assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["x|140|g#min"]
+
+
+def test_marks_from_before_both_spellings_were_known_are_kept(marks):
+    beat = make("x bpm140 g#moll")
+    store(marks, {"x bpm140 g#moll": SAD})
+    marks.carry_over([beat])
+    assert reload(marks).get(beat) == Mark(True, ("sad",))
+
+
+def test_marks_shared_by_beats_with_unknown_keys_are_kept_once_for_each_of_them(marks):
+    plain, minor, major = beats = [make("x 140bpm"), make("x 140bpm g#moll"), make("x 140bpm C-Dur")]
+    store(marks, {"x|140|": SAD | {"up_to_date": True}})
+    marks.carry_over(beats)
+    assert [reload(marks).get(beat) for beat in beats] == [Mark(True, ("sad",))] * 3
+    marks.toggle_favourite(minor)
+    marks.toggle_tag(minor, "sad")
+    again = reload(marks)
+    again.carry_over(beats)
+    assert again.get(minor) == Mark()
+    assert again.get(plain) == again.get(major) == Mark(True, ("sad",))
+
+
 def test_carried_over_marks_are_added_to_the_ones_already_there(marks):
     store(marks, {"xbpm140||gmin": SAD, "x|140|gmin": {"favourite": False, "tags": ["Sad", "dark"]}})
     marks.carry_over([make("x bpm140 gmin"), make("x bpm140 gmin_2"), make("x 140bpm gmin")])

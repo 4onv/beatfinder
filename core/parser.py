@@ -13,12 +13,37 @@ ENHARMONIC = {
     "cb": "b", "fb": "e", "e#": "f", "b#": "c",
 }
 
-KEY = r"(?<![a-z0-9#])(?P<note>[a-g][#b]?)[\s_-]?(?P<mode>minor|major|min|maj)(?![a-z])"
-SHORT_MINOR = r"(?<![a-z0-9#])(?P<note>[a-g][#b]?)m(?![a-z])"
+SIGNS = str.maketrans("♯♭", "#b")
+MODES = {"min": "min", "maj": "maj", "mol": "min", "dur": "maj"}
+
 NUMBER = r"(\d{2,3})(?:[.,]\d+)?"
 BETWEEN = r"(?:\s*|[_-])"
-NOT_A_MAJOR_CITY = r"(?!a[\s_](?:minor|major|min|maj)[\s_-]+[a-z])"
 NOT_I_AM = r"(?<!^i[\s_](?=am))(?<![\W_]i[\s_](?=am))"
+
+
+@dataclass(frozen=True)
+class KeySpelling:
+    """The ways to write a key: with its mode, the same outside of a title, and short like "f#m"."""
+
+    full: str
+    not_in_title: str
+    short: str
+
+
+def _key_spelling(signs: str, modes: str, not_a_key: str = "") -> KeySpelling:
+    note = rf"(?<![a-z0-9{signs.replace('b', '')}]){not_a_key}(?P<note>[a-g][{signs}]?)"
+    full = rf"{note}[\s_-]?(?P<mode>{modes})(?![a-z])"
+    not_a_major_city = rf"(?!a[\s_](?:{modes})[\s_-]+[a-z])"
+    return KeySpelling(full, not_a_major_city + full, note + r"m(?![a-z])")
+
+
+ENGLISH_MODES = "minor|major|min|maj"
+GERMAN_MODES = r"(?:moll|dur)(?![^\W\d_])"  # no letter may follow, not even "é" as in "durée"
+# In German, B is the English bb. Until it is decided how to read "b moll", it is not a key.
+NOT_A_GERMAN_B = r"(?!b[\s_-]?(?:moll|dur))"
+
+KEY_SPELLING = _key_spelling("#b♯♭", f"{ENGLISH_MODES}|{GERMAN_MODES}", NOT_A_GERMAN_B)
+OLD_KEY_SPELLING = _key_spelling("#b", ENGLISH_MODES)
 
 
 @dataclass(frozen=True)
@@ -29,35 +54,39 @@ class Spelling:
     key_places: tuple[re.Pattern, ...]
 
 
-def _spelling(bpm: str, before_key: str, after_key: str) -> Spelling:
+def _spelling(bpm: str, before_key: str, after_key: str, key: KeySpelling) -> Spelling:
     before_key, after_key = before_key + r"[\W_]+", r"[\W_]+" + after_key
     # The most reliable place comes first, because titles can contain words that look like keys.
     places = (
-        before_key + KEY,
-        KEY + after_key,
-        NOT_A_MAJOR_CITY + KEY,
-        before_key + SHORT_MINOR,
-        NOT_I_AM + SHORT_MINOR + after_key,
+        before_key + key.full,
+        key.full + after_key,
+        key.not_in_title,
+        before_key + key.short,
+        NOT_I_AM + key.short + after_key,
     )
     return Spelling(re.compile(bpm, re.IGNORECASE), tuple(re.compile(place, re.IGNORECASE) for place in places))
 
 
-def _number_first(between: str) -> Spelling:
+def _number_first(between: str, key: KeySpelling) -> Spelling:
     bpm = NUMBER + between + "b+pm"
-    return _spelling(r"(?<![\d.,])" + bpm, "b+pm+", bpm)
+    return _spelling(r"(?<![\d.,])" + bpm, "b+pm+", bpm, key)
 
 
-def _number_last(between: str) -> Spelling:
+def _number_last(between: str, key: KeySpelling) -> Spelling:
     bpm = r"(?<![a-z])b+pm+" + between + NUMBER + r"(?!\d)"
-    return _spelling(bpm, bpm, bpm)
+    return _spelling(bpm, bpm, bpm, key)
 
 
 Spellings = tuple[Spelling, ...]
 
 # The first one found in a name counts, so "140bpm 808" stays 140.
-SPELLINGS: Spellings = (_number_first(BETWEEN), _number_last(BETWEEN))
-# What Beatfinder understood before. Only needed to find stars and tags saved back then.
-OLD_SPELLINGS: Spellings = (_number_first(r"\s*"),)
+SPELLINGS: Spellings = (_number_first(BETWEEN, KEY_SPELLING), _number_last(BETWEEN, KEY_SPELLING))
+# What Beatfinder understood before, oldest first. Only needed to find stars and tags saved back then.
+# marks.json stores how many of these were already outdated, so only ever add to the end.
+OLD_SPELLINGS: tuple[Spellings, ...] = (
+    (_number_first(r"\s*", OLD_KEY_SPELLING),),
+    (_number_first(BETWEEN, OLD_KEY_SPELLING), _number_last(BETWEEN, OLD_KEY_SPELLING)),
+)
 
 
 def parse_name(stem: str, spellings: Spellings = SPELLINGS) -> tuple[int | None, str | None]:
@@ -83,9 +112,9 @@ def _find_details(text: str, spellings: Spellings) -> tuple[re.Match | None, re.
 
 
 def _key_name(match: re.Match) -> str:
-    note = match["note"].lower()
+    note = match["note"].lower().translate(SIGNS)
     mode = match.groupdict().get("mode") or "min"
-    return ENHARMONIC.get(note, note) + mode[:3].lower()
+    return ENHARMONIC.get(note, note) + MODES[mode[:3].lower()]
 
 
 def beat_title(stem: str, spellings: Spellings = SPELLINGS) -> str:

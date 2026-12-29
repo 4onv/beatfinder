@@ -61,6 +61,50 @@ def test_parse_name(stem, expected):
     assert parse_name(stem) == expected
 
 
+@pytest.mark.parametrize("stem, key", [
+    ("x 140bpm g#min", "g#min"),
+    ("x 140bpm g#moll", "g#min"),
+    ("x 140bpm C-Dur", "cmaj"),
+    ("x 140bpm f♯min", "f#min"),
+    ("x 140bpm b♭min", "a#min"),
+    ("x 140bpm G#MOLL", "g#min"),
+    ("x 140bpm g# moll", "g#min"),
+    ("x 140bpm g#-moll", "g#min"),
+    ("x 140bpm g#_moll_2", "g#min"),
+    ("x 140bpm cdur", "cmaj"),
+    ("x 140bpm C dur", "cmaj"),
+    ("x 140bpm C_DUR", "cmaj"),
+    ("x 140bpm e♭ Dur", "d#maj"),
+    ("x 140bpm bb moll", "a#min"),
+    ("x 140bpm f♯m", "f#min"),
+    ("x 140bpm b♭m", "a#min"),
+    ("x f♯m 140bpm", "f#min"),
+    ("x g#moll 140bpm", "g#min"),
+    ("x a moll 140bpm", "amin"),
+    ("night in a moll club 140bpm fmin", "fmin"),
+    ("night in a moll club 140bpm", None),
+])
+def test_other_key_spellings(stem, key):
+    assert parse_name(stem) == (140, key)
+
+
+@pytest.mark.parametrize("title", [
+    "a durag", "a-durag", "lil c durk", "e during", "c durée", "a mollusk", "a molly", "e mollé", "x♯a dur", "x♭a dur",
+])
+def test_words_that_only_look_like_german_keys_are_no_keys(title):
+    assert parse_name(title) == (None, None)
+    assert parse_name(f"{title} 140bpm") == (140, None)
+    assert parse_name(f"x 140bpm {title}") == (140, None)
+
+
+# In German, B is the English bb and H is b. Until it is decided how to read them, no key is better than a wrong one.
+@pytest.mark.parametrize("key", [
+    "b moll", "b-moll", "bmoll", "B_MOLL", "b dur", "B-Dur", "bdur", "h moll", "cis moll", "es dur",
+])
+def test_german_note_names_are_not_guessed(key):
+    assert parse_name(f"x 140bpm {key}") == parse_name(f"x {key} 140bpm") == (140, None)
+
+
 @pytest.mark.parametrize("stem, folder, expected", [
     ("rappen auf perimeter", "perimeter 93bpm emin", (93, "emin")),
     ("raf x galactico 80", "raf x galactico 80 bpm", (80, None)),

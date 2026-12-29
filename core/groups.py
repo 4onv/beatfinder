@@ -14,9 +14,10 @@ def group_key(beat: Beat) -> str:
     return _group_key(beat.name, beat.bpm, beat.key, SPELLINGS)
 
 
-def old_group_key(beat: Beat) -> str:
-    """The key this beat had before Beatfinder understood more spellings of the BPM."""
-    return _group_key(beat.name, *parse_beat(beat.name, beat.path.parent.name, OLD_SPELLINGS), OLD_SPELLINGS)
+def old_group_keys(beat: Beat) -> list[str]:
+    """The keys this beat had before Beatfinder understood more spellings, in the order of OLD_SPELLINGS."""
+    folder = beat.path.parent.name
+    return [_group_key(beat.name, *parse_beat(beat.name, folder, old), old) for old in OLD_SPELLINGS]
 
 
 def _group_key(name: str, bpm: int | None, key: str | None, spellings: Spellings) -> str:

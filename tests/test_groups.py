@@ -52,6 +52,11 @@ def test_every_bpm_spelling_belongs_to_the_same_group():
     assert {group_key(make(stem)) for stem in stems} == {"x|140|gmin"}
 
 
+def test_every_key_spelling_belongs_to_the_same_group():
+    stems = ["x 140bpm a#min", "x 140bpm a#moll", "x 140bpm a♯ Moll_2", "x b♭min 140bpm", "x b♭-moll 140bpm"]
+    assert {group_key(make(stem)) for stem in stems} == {"x|140|a#min"}
+
+
 @pytest.mark.parametrize("first, second", [
     ("x 90bpm emin", "x 95bpm emin"),
     ("x 90bpm emin", "x 90bpm gmin"),

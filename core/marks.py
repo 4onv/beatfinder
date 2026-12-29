@@ -4,10 +4,12 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from core.fingerprint import KnownFile, Place, drive_name, is_gone, path_on_drive, read_file
-from core.groups import group_key, old_group_key
+from core.groups import group_key, old_group_keys
+from core.parser import OLD_SPELLINGS
 from core.scanner import Beat
 
 WRONG_FORMAT = "marks.json is not in the expected format."
+CURRENT_SPELLINGS = len(OLD_SPELLINGS)
 
 
 class MarksError(Exception):
@@ -18,8 +20,9 @@ class MarksError(Exception):
 class Mark:
     favourite: bool = False
     tags: tuple[str, ...] = ()
-    # False for entries from before the newer BPM spellings, which can still belong to a beat with another key now.
-    up_to_date: bool = field(default=False, compare=False)
+    # Which spellings Beatfinder knew when this was saved, as an index of OLD_SPELLINGS.
+    # Entries from before CURRENT_SPELLINGS can still belong to a beat with another key now.
+    spellings: int = field(default=0, compare=False)
     # The files of the beat when they were last seen, to recognize them under a new name.
     files: tuple[KnownFile, ...] = field(default=(), compare=False)
 
@@ -65,7 +68,7 @@ class Marks:
         return FileCheck(gone, candidates)
 
     def carry_over(self, beats: list[Beat], check: FileCheck = FileCheck()) -> None:
-        """Moves marks to the new key of beats that were renamed or whose BPM was not recognized before."""
+        """Moves marks to the new key of beats that were renamed or whose BPM or key was not recognized before."""
         if self._problem:
             return
         in_use = {group_key(beat) for beat in beats}
@@ -136,7 +139,7 @@ class Marks:
     def _save(self, beat: Beat, mark: Mark) -> None:
         if self._problem:
             raise MarksError(self._problem)  # saving would destroy what is still in the file
-        marks = {**self._marks, group_key(beat): replace(mark, up_to_date=True)}
+        marks = {**self._marks, group_key(beat): replace(mark, spellings=CURRENT_SPELLINGS)}
         if mark == Mark():
             del marks[group_key(beat)]
         _write(self.path, marks)
@@ -147,14 +150,16 @@ def _follow_spellings(before: dict[str, Mark], beats: list[Beat], in_use: set[st
     marks = dict(before)
     moved = set()
     for beat in beats:
-        old, new = old_group_key(beat), group_key(beat)
-        mark = before.get(old)
-        if mark and not mark.up_to_date and old != new:
-            marks[new] = _merge(marks.get(new, Mark()), mark)
-            moved.add(old)
+        new = group_key(beat)
+        for spellings, old in enumerate(old_group_keys(beat)):
+            mark = before.get(old)
+            # Older entries count too: they stay as they are while they still fit a beat.
+            if mark and mark.spellings <= spellings and old != new:
+                marks[new] = _merge(marks.get(new, Mark()), mark)
+                moved.add(old)
     for old in moved:
         if old in in_use:
-            marks[old] = replace(marks[old], up_to_date=True)
+            marks[old] = replace(marks[old], spellings=CURRENT_SPELLINGS)
         else:
             del marks[old]
     return marks if moved else before
@@ -206,7 +211,7 @@ def _add_file(mark: Mark, file: KnownFile) -> Mark:
 def _merge(mark: Mark, other: Mark) -> Mark:
     tags = {tag.casefold(): tag for tag in (*other.tags, *mark.tags)}
     favourite = mark.favourite or other.favourite
-    return Mark(favourite, tuple(tags[tag] for tag in sorted(tags)), up_to_date=True, files=mark.files)
+    return Mark(favourite, tuple(tags[tag] for tag in sorted(tags)), CURRENT_SPELLINGS, mark.files)
 
 
 def _read(path: Path) -> dict[str, Mark]:
@@ -229,14 +234,15 @@ def _parse(entry: object) -> Mark:
     if not isinstance(entry, dict):
         raise MarksError(WRONG_FORMAT)
     favourite, tags = entry.get("favourite", False), entry.get("tags", [])
-    up_to_date, files = entry.get("up_to_date", False), entry.get("files", [])
-    if not isinstance(favourite, bool) or not isinstance(up_to_date, bool):
+    # Before there was a number, "up_to_date" said whether the first change of the spellings was known.
+    spellings, files = entry.get("spellings", int(entry.get("up_to_date") is True)), entry.get("files", [])
+    if not isinstance(favourite, bool) or not isinstance(spellings, int):
         raise MarksError(WRONG_FORMAT)
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         raise MarksError(WRONG_FORMAT)
     if not isinstance(files, list):
         raise MarksError(WRONG_FORMAT)
-    return Mark(favourite, tuple(tags), up_to_date, tuple(_parse_file(file) for file in files))
+    return Mark(favourite, tuple(tags), spellings, tuple(_parse_file(file) for file in files))
 
 
 def _parse_file(entry: object) -> KnownFile:

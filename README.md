@@ -46,6 +46,17 @@ Fill in one or more fields. Several fields apply together.
 
 BPM and key come from the file name, such as `night drive 140bpm f#min.mp3`. `140 bpm`, `140-bpm`, `140_bpm`, `bpm140` and `BPM 140` work too, but a number without `bpm` does not count. If they are missing there, the folder name counts, as long as it matches the beat.
 
+These spellings of the key are understood, in upper or lower case:
+
+| Part | Spellings |
+|---|---|
+| Sharp and flat | `f#min` or `f♯min`, `bbmin` or `b♭min` |
+| Minor | `f#min`, `f#minor`, `f#moll`, and `f#m` right before or after the BPM |
+| Major | `cmaj`, `cmajor`, `cdur` |
+| Between note and `min`, `moll`, `dur` … | nothing, a space, `-` or `_`, such as `C-Dur` |
+
+German note names such as `cis moll`, `es dur` or `h moll` are not understood. `b moll` and `b dur` do not count as a key either, because the German B is another note than the English one.
+
 The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields and these filters.
 
 ## Stars and tags
