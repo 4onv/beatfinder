@@ -24,6 +24,8 @@ def shown(groups):
     ("orchestral try fmin 123bpm", "orchestraltry"),
     ("Track 2 140bpm gmin", "track2"),
     ("raf x galactico 80", "rafxgalactico80"),
+    ("night in a major city 140bpm fmin", "nightinamajorcity"),
+    ("orchestral try fm 123bpm", "orchestraltry"),
     ("140bpm gmin", "140bpmgmin"),
     ("140bpm gmin_2", "140bpmgmin"),
 ])
