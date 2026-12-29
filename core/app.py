@@ -18,7 +18,7 @@ from core.marks import Marks, MarksError
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
-from core.search import Query, parse_bpm_input, search
+from core.search import Query, parse_bpm_range, search
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
 )
@@ -30,7 +30,7 @@ PREVIEW_POLL_MS = 100
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
 
-HINT_BPM = "Enter the BPM as 140 or 130-150."
+HINT_BPM = "Enter the BPM as a number, such as 140."
 ASK_FOLDER = "Where are your beats?\nChoose the folder or USB stick they are on."
 NOTHING_SELECTED = "No beat selected"
 NO_TIME = "–:––"
@@ -83,6 +83,7 @@ class App:
 
         self.name = tk.StringVar(window)
         self.bpm = tk.StringVar(window)
+        self.bpm_to = tk.StringVar(window)
         self.key = tk.StringVar(window)
         self.favourites = tk.BooleanVar(window)
         self.incomplete = tk.BooleanVar(window)
@@ -98,7 +99,7 @@ class App:
 
         self._build()
         self.preview.set_volume(START_VOLUME)
-        for variable in (self.name, self.bpm, self.key, self.favourites, self.incomplete, self.tag):
+        for variable in (self.name, self.bpm, self.bpm_to, self.key, self.favourites, self.incomplete, self.tag):
             variable.trace_add("write", self._schedule_search)
         window.protocol("WM_DELETE_WINDOW", self.close)
         self.name_entry.focus_set()
@@ -146,20 +147,21 @@ class App:
         fields = ttk.Frame(self.window)
         fields.columnconfigure(0, weight=1)
         gap = round(line * 0.6)
-        for column, title in enumerate(("NAME", "BPM", "KEY")):
+        for column, title in enumerate(("NAME", "BPM", "BPM TO", "KEY")):
             ttk.Label(fields, text=title, style="Caption.TLabel").grid(
                 row=0, column=column, sticky="w", padx=(gap if column else 0, 0), pady=(0, line // 5),
             )
         text_font = load_theme(self.window).body
         self.name_entry = ttk.Entry(fields, textvariable=self.name, font=text_font)
         self.name_entry.grid(row=1, column=0, sticky="nsew")
-        ttk.Entry(fields, textvariable=self.bpm, width=10, font=text_font).grid(
-            row=1, column=1, sticky="ns", padx=(gap, 0))
+        for column, variable in ((1, self.bpm), (2, self.bpm_to)):
+            ttk.Entry(fields, textvariable=variable, width=7, font=text_font).grid(
+                row=1, column=column, sticky="ns", padx=(gap, 0))
         ttk.Combobox(
             fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font,
-        ).grid(row=1, column=2, sticky="ns", padx=(gap, 0))
-        ttk.Button(fields, text="Clear", command=self.clear).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
-        self._build_filters(fields, gap).grid(row=2, column=0, columnspan=4, sticky="ew", pady=(gap, 0))
+        ).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
+        ttk.Button(fields, text="Clear", command=self.clear).grid(row=1, column=4, sticky="ns", padx=(gap, 0))
+        self._build_filters(fields, gap).grid(row=2, column=0, columnspan=5, sticky="ew", pady=(gap, 0))
         return fields
 
     def _build_filters(self, fields: ttk.Frame, gap: int) -> ttk.Frame:
@@ -353,7 +355,8 @@ class App:
             return
         try:
             query = Query(
-                self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None, self.incomplete.get(),
+                self.name.get(), parse_bpm_range(self.bpm.get(), self.bpm_to.get()), self.key.get() or None,
+                self.incomplete.get(),
                 self.favourites.get(), "" if self.tag.get() == ALL_TAGS else self.tag.get(),
             )
         except ValueError:
@@ -546,7 +549,7 @@ class App:
         return self.rows.get(selection[0]) if selection else None
 
     def clear(self) -> None:
-        for variable in (self.name, self.bpm, self.key):
+        for variable in (self.name, self.bpm, self.bpm_to, self.key):
             variable.set("")
         for variable in (self.favourites, self.incomplete):
             variable.set(False)

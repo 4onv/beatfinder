@@ -254,15 +254,28 @@ def test_typing_filters_the_list(app):
 
 def test_invalid_bpm_shows_hint(app, errors):
     find(app, bpm="130-")
-    assert app.status.get() == "Enter the BPM as 140 or 130-150."
+    assert app.status.get() == "Enter the BPM as a number, such as 140."
     assert errors == []
 
 
+def test_bpm_range_lists_only_beats_in_between(app):
+    app.bpm_to.set("150")
+    find(app, bpm="130")
+    assert rows(app) == ["was geht 140bpm gmin", "was los 140bpm gmin"]
+    app.bpm_to.set("160")
+    settle(app)
+    assert len(rows(app)) == 3
+    app.bpm_to.set("")
+    settle(app)
+    assert rows(app) == []
+
+
 def test_clear_empties_all_fields(app):
+    app.bpm_to.set("150")
     find(app, "was", "140", "gmin")
     app.clear()
     settle(app)
-    assert (app.name.get(), app.bpm.get(), app.key.get(), len(rows(app))) == ("", "", "", 3)
+    assert (app.name.get(), app.bpm.get(), app.bpm_to.get(), app.key.get(), len(rows(app))) == ("", "", "", "", 3)
 
 
 def test_space_toggles_and_arrows_switch_the_preview(app):

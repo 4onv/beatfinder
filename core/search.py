@@ -20,6 +20,13 @@ def parse_bpm_input(text: str) -> tuple[int, int] | None:
     return min(first, second), max(first, second)
 
 
+def parse_bpm_range(first: str, last: str) -> tuple[int, int] | None:
+    """Only the first field means exactly this BPM, only the second one means everything up to it."""
+    if not last.strip():
+        return parse_bpm_input(first)
+    return parse_bpm_input(f"{first.strip() or 0}-{last.strip()}")
+
+
 @dataclass(frozen=True)
 class Query:
     name: str

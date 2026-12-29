@@ -31,7 +31,8 @@ Fill in one or more fields. Several fields apply together.
 | Field | Example | Meaning |
 |---|---|---|
 | Name | `night`, `nightdrive`, `drive night` | A part is enough. Upper/lower case, spaces, symbols and word order do not matter. |
-| BPM | `140` or `130-150` | Exact or from–to, both ends included. |
+| BPM | `140` | Exactly this BPM, as long as `BPM TO` is empty. |
+| BPM TO | `130` and `150` | With both fields filled in: everything from 130 to 150, both ends included. Alone: everything up to this BPM. |
 | Key | `f#min` | Choose from the list. Flat keys are shown as sharps (`bbmin` is `a#min`). |
 
 BPM and key come from the file name, such as `night drive 140bpm f#min.mp3`. If they are missing there, the folder name counts, as long as it matches the beat.

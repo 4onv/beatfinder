@@ -5,7 +5,7 @@ import pytest
 from core.marks import Marks
 from core.parser import parse_name
 from core.scanner import Beat
-from core.search import Query, parse_bpm_input, search
+from core.search import Query, parse_bpm_input, parse_bpm_range, search
 
 
 def make_beats(*stems):
@@ -28,6 +28,20 @@ def test_parse_bpm_input(text, expected):
 def test_invalid_bpm_input(text):
     with pytest.raises(ValueError):
         parse_bpm_input(text)
+
+
+@pytest.mark.parametrize("first, last, expected", [
+    ("", "", None), ("140", "", (140, 140)), ("130", "150", (130, 150)), ("150", " 130 ", (130, 150)),
+    ("", "150", (0, 150)), ("130-150", "", (130, 150)),
+])
+def test_parse_bpm_range(first, last, expected):
+    assert parse_bpm_range(first, last) == expected
+
+
+@pytest.mark.parametrize("first, last", [("130", "abc"), ("x", "150"), ("130-140", "150"), ("130", "140-150")])
+def test_invalid_bpm_range(first, last):
+    with pytest.raises(ValueError):
+        parse_bpm_range(first, last)
 
 
 @pytest.mark.parametrize("name", ["was", "WAS", "wasgeht", "geht was"])
