@@ -699,3 +699,8 @@ def test_all_columns_fit_into_the_window(app, size):
     app.window.update()
     shown = app.tree["displaycolumns"]
     assert sum(app.tree.column(column, "width") for column in ("#0", *shown)) <= app.tree.winfo_width()
+
+
+@pytest.mark.parametrize("modified, expected", [(NOON, "2026-12-28"), (0.0, ""), (-1e11, ""), (1e12, "")])
+def test_impossible_file_dates_are_left_empty(modified, expected):
+    assert app_module.format_date(modified) == expected

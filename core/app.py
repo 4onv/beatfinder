@@ -51,7 +51,10 @@ def count(number: int, singular: str, plural: str) -> str:
 
 
 def format_date(modified: float) -> str:
-    return date.fromtimestamp(modified).isoformat() if modified else ""
+    try:
+        return date.fromtimestamp(modified).isoformat() if modified else ""
+    except (OSError, OverflowError, ValueError):  # a broken stick can report any date
+        return ""
 
 
 def format_time(seconds: float) -> str:
