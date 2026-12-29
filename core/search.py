@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+from core.marks import Marks
 from core.scanner import Beat
 from core.text import normalize
 
@@ -25,6 +26,7 @@ class Query:
     bpm: tuple[int, int] | None
     key: str | None
     incomplete: bool = False
+    favourites: bool = False
 
     @property
     def words(self) -> list[str]:
@@ -32,20 +34,22 @@ class Query:
 
     @property
     def is_empty(self) -> bool:
-        return not self.words and self.bpm is None and not self.key and not self.incomplete
+        return not (self.words or self.bpm or self.key or self.incomplete or self.favourites)
 
 
-def search(beats: list[Beat], query: Query) -> list[Beat]:
+def search(beats: list[Beat], query: Query, marks: Marks) -> list[Beat]:
     words = query.words
-    return [beat for beat in beats if _matches(beat, words, query)]
+    return [beat for beat in beats if _matches(beat, words, query, marks)]
 
 
-def _matches(beat: Beat, words: list[str], query: Query) -> bool:
+def _matches(beat: Beat, words: list[str], query: Query, marks: Marks) -> bool:
     if query.bpm and (beat.bpm is None or not query.bpm[0] <= beat.bpm <= query.bpm[1]):
         return False
     if query.key and beat.key != query.key:
         return False
     if query.incomplete and beat.bpm is not None and beat.key is not None:
+        return False
+    if query.favourites and not marks.get(beat).favourite:
         return False
     name = normalize(beat.name)
     return all(word in name for word in words)

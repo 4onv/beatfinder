@@ -584,3 +584,63 @@ def test_r_plays_a_random_beat_even_with_caps_lock(app):
     press(app, "<r>")
     press(app, "<R>")
     assert len(app.preview.played) == 2
+
+
+def stars(app):
+    return [app.tree.set(row, "star") for row in app.tree.get_children()]
+
+
+def test_click_on_a_star_keeps_the_selection_and_the_music(app):
+    press(app, "<Home>")
+    press(app, "<space>")
+    click(app, app.tree.get_children()[1], "star")
+    assert stars(app) == ["☆", "★", "☆"]
+    assert app.selected_beat().name == "Gameboy 160bpm bmin"
+    assert app.preview.played == ["Gameboy 160bpm bmin"]
+    click(app, app.tree.get_children()[1], "star")
+    assert stars(app) == ["☆", "☆", "☆"]
+
+
+def test_f_marks_all_versions_and_the_filter_finds_them(app, versions):
+    press(app, "<Home>")
+    press(app, "<f>")
+    assert [app.tree.set(row, "star") for row in app.tree.get_children(versions)] == ["★", "★"]
+    app.favourites.set(True)
+    settle(app)
+    assert app.status.get() == "1 match · 3 files"
+    press(app, "<F>")
+    assert stars(app) == ["☆"]
+    settle(app)
+    find(app, "gam")
+    assert rows(app) == []
+    app.clear()
+    settle(app)
+    assert len(rows(app)) == 3
+
+
+def test_f_in_the_name_field_is_only_a_letter(app):
+    press(app, "<Home>")
+    app.name_entry.focus_force()
+    app.window.update()
+    app.name_entry.event_generate("<f>")
+    settle(app)
+    assert app.name.get() == "f"
+    assert app.marks.tags() == [] and not app.marks.path.exists()
+
+
+def test_stars_survive_a_restart(app, tk_root, stick):
+    app.toggle_favourite(app.rows[app.tree.get_children()[1]])
+    again = App(tk.Toplevel(tk_root), stick, stick / "config.json", SilentPreview())
+    wait(again, lambda: not again.scanning)
+    assert stars(again) == ["☆", "★", "☆"]
+    again.close()
+
+
+def test_broken_marks_are_reported_and_beats_still_load(app, stick, errors):
+    (stick / "marks.json").write_text("{", encoding="utf-8")
+    rescan(app)
+    assert len(errors) == 1 and "marks.json" in errors[0]
+    assert len(rows(app)) == 3
+    press(app, "<Home>")
+    press(app, "<f>")
+    assert len(errors) == 2 and stars(app) == ["☆", "☆", "☆"]

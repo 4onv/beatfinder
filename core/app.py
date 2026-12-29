@@ -4,6 +4,7 @@ import random
 import sys
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -12,6 +13,7 @@ from core.config import Config, ConfigError, load_config, remember_beats_folder
 from core.explorer import show_in_explorer
 from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
+from core.marks import Marks, MarksError
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
@@ -32,6 +34,7 @@ NO_TIME = "–:––"
 
 PLAYING_MARK = "▶"
 VERSION_MARK = "└"
+STAR, NO_STAR = "★", "☆"
 SORTABLE = {"name": "NAME", "bpm": "BPM", "key": "KEY", "folder": "FOLDER", "date": "DATE"}
 ICON_MUSIC = "\uec4f"
 ICON_VOLUME = "\ue767"
@@ -55,6 +58,7 @@ class App:
         self.root = root
         self.config_path = config_path
         self.preview = preview
+        self.marks = Marks(config_path.with_name("marks.json"))
         self.config: Config | None = None
         self.beats_folder: Path | None = None
         self.folder_problem = ""
@@ -70,6 +74,7 @@ class App:
         self.name = tk.StringVar(window)
         self.bpm = tk.StringVar(window)
         self.key = tk.StringVar(window)
+        self.favourites = tk.BooleanVar(window)
         self.incomplete = tk.BooleanVar(window)
         self.volume = tk.DoubleVar(window, START_VOLUME)
         self.status = tk.StringVar(window)
@@ -82,7 +87,7 @@ class App:
 
         self._build()
         self.preview.set_volume(START_VOLUME)
-        for variable in (self.name, self.bpm, self.key, self.incomplete):
+        for variable in (self.name, self.bpm, self.key, self.favourites, self.incomplete):
             variable.trace_add("write", self._schedule_search)
         window.protocol("WM_DELETE_WINDOW", self.close)
         self.name_entry.focus_set()
@@ -148,11 +153,12 @@ class App:
 
     def _build_filters(self, fields: ttk.Frame, gap: int) -> ttk.Frame:
         filters = ttk.Frame(fields)
-        filters.columnconfigure(1, weight=1)
-        ttk.Checkbutton(filters, text="No BPM/key", variable=self.incomplete, style="Toggle.TCheckbutton").grid(
-            row=0, column=0)
+        filters.columnconfigure(2, weight=1)
+        for column, (text, variable) in enumerate(((f"{STAR} Favourites", self.favourites), ("No BPM/key", self.incomplete))):
+            ttk.Checkbutton(filters, text=text, variable=variable, style="Toggle.TCheckbutton").grid(
+                row=0, column=column, padx=(0, gap))
         self.random_button = ttk.Button(filters, text="Random beat", command=self.play_random)
-        self.random_button.grid(row=0, column=1, sticky="e")
+        self.random_button.grid(row=0, column=2, sticky="e")
         return filters
 
     def _build_table(self, line: int) -> ttk.Frame:
@@ -160,15 +166,15 @@ class App:
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(
-            table, columns=("name", "bpm", "key", "folder", "versions", "date"), show="tree headings", selectmode="browse",
-            displaycolumns=("name", "versions", "bpm", "key", "folder", "date"),
+            table, columns=("name", "bpm", "key", "folder", "versions", "date", "star"), show="tree headings",
+            selectmode="browse", displaycolumns=("star", "name", "versions", "bpm", "key", "folder", "date"),
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
         for column, width, stretch in (
-            ("name", 22, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("folder", 18, True),
+            ("star", 2, False), ("name", 22, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("folder", 18, True),
             ("date", 7, False),
         ):
-            self.tree.column(column, width=line * width, minwidth=line * 3, stretch=stretch, anchor="w")
+            self.tree.column(column, width=line * width, minwidth=line * min(width, 3), stretch=stretch, anchor="w")
         for column in SORTABLE:
             self.tree.heading(column, anchor="w", command=lambda column=column: self.sort_by(column))
         self._show_order()
@@ -195,6 +201,8 @@ class App:
         self.tree.bind("<Return>", self._on_return)
         for key in "rR":
             self.tree.bind(f"<{key}>", lambda _: self.play_random())
+        for key in "fF":
+            self.tree.bind(f"<{key}>", lambda _: self.toggle_favourite())
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
@@ -239,6 +247,10 @@ class App:
         for button in (self.rescan_button, self.folder_setting, self.choose_button):
             button.state(["disabled"])
         self.scan_status.set("Looking for beats…")
+        try:
+            self.marks.load()
+        except MarksError as error:
+            self._show_error(str(error))
         try:
             self.config = load_config(self.config_path)
         except ConfigError as error:
@@ -321,11 +333,14 @@ class App:
             self._show_beats([], self.folder_problem)
             return
         try:
-            query = Query(self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None, self.incomplete.get())
+            query = Query(
+                self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None, self.incomplete.get(),
+                self.favourites.get(),
+            )
         except ValueError:
             self._show_beats([], HINT_BPM)
             return
-        found = search(self.beats, query)
+        found = search(self.beats, query, self.marks)
         if not found:
             self._show_beats([], "" if self.scanning else "No beat found.")
             return
@@ -373,10 +388,28 @@ class App:
         self._update_player()
 
     def _insert(self, parent: str, beat: Beat, versions: str, tags: tuple[str, ...]) -> str:
-        values = (beat.name, beat.bpm or "", beat.key or "", beat.folder, versions, format_date(beat.modified))
+        values = (beat.name, beat.bpm or "", beat.key or "", beat.folder, versions, format_date(beat.modified), self._star(beat))
         row = self.tree.insert(parent, "end", values=values, tags=tags)
         self.rows[row] = beat
         return row
+
+    def _star(self, beat: Beat) -> str:
+        return STAR if self.marks.get(beat).favourite else NO_STAR
+
+    def toggle_favourite(self, beat: Beat | None = None) -> None:
+        beat = beat or self.selected_beat()
+        if beat:
+            self._mark(lambda: self.marks.toggle_favourite(beat))
+
+    def _mark(self, change: Callable[[], None]) -> None:
+        """Updates the rows in place. Building the list again would scroll and remove rows the filter no longer matches."""
+        try:
+            change()
+        except MarksError as error:
+            self._show_error(str(error))
+            return
+        for row, beat in self.rows.items():
+            self.tree.set(row, "star", self._star(beat))
 
     def _is_open(self, row: str) -> bool:
         return bool(self.tree.get_children(row)) and self.tree.tk.getboolean(self.tree.item(row, "open"))
@@ -461,7 +494,8 @@ class App:
     def clear(self) -> None:
         for variable in (self.name, self.bpm, self.key):
             variable.set("")
-        self.incomplete.set(False)
+        for variable in (self.favourites, self.incomplete):
+            variable.set(False)
         self.name_entry.focus_set()
 
     def play(self) -> None:
@@ -534,6 +568,9 @@ class App:
         row, column = self._cell(event)
         if column == "versions" and self.tree.get_children(row):
             self._toggle_group(row)
+            return "break"
+        if column == "star":
+            self.toggle_favourite(self.rows[row])
             return "break"
         return None
 

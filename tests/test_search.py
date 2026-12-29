@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from core.marks import Marks
 from core.parser import parse_name
 from core.scanner import Beat
 from core.search import Query, parse_bpm_input, search
@@ -12,7 +13,7 @@ def make_beats(*stems):
 
 
 def found(beats, name="", bpm=None, key=None):
-    return [beat.name for beat in search(beats, Query(name, bpm, key))]
+    return [beat.name for beat in search(beats, Query(name, bpm, key), Marks(Path("none")))]
 
 
 @pytest.mark.parametrize("text, expected", [
