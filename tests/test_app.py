@@ -902,6 +902,67 @@ def test_scan_keeps_marks_of_beats_whose_bpm_was_not_recognized_before(app, stic
     assert app.marks.tags() == ["sad"] and errors == []
 
 
+def fill(stick, name):
+    """Gives the beat content, because empty files all look the same."""
+    file = stick / "Beats" / name / f"{name}.mp3"
+    modified = file.stat().st_mtime
+    file.write_bytes(name.encode())
+    os.utime(file, (modified, modified))
+    return file
+
+
+def known_files(app):
+    return [file.path.rsplit("/")[-1] for mark in app.marks._marks.values() for file in mark.files]
+
+
+def test_star_and_tag_follow_a_beat_that_is_renamed_right_after_marking(app, stick, errors):
+    file = fill(stick, "was geht 140bpm gmin")
+    beat = app.rows[app.tree.get_children()[1]]
+    app.marks.toggle_tag(beat, "sad")
+    app.toggle_favourite(beat)
+    wait(app, lambda: known_files(app) == ["was geht 140bpm gmin.mp3"])
+    file.rename(file.with_name("was geht jetzt 141bpm amin.mp3"))
+    rescan(app)
+    assert rows(app)[1] == "was geht jetzt 141bpm amin" and stars(app) == ["☆", "★", "☆"]
+    assert app.tree.set(app.tree.get_children()[1], "tags") == "sad" and errors == []
+
+
+def test_stick_pulled_out_after_the_check_moves_no_marks(app, stick, monkeypatch):
+    file = fill(stick, "was geht 140bpm gmin")
+    app.toggle_favourite(app.rows[app.tree.get_children()[1]])
+    wait(app, lambda: known_files(app))
+    before = app.marks.path.read_bytes()
+    file.rename(file.with_name("was geht jetzt 140bpm gmin.mp3"))
+    check = app.marks.check
+
+    def check_and_pull_out(beats):
+        found = check(beats)
+        (stick / "Beats").rename(stick / "pulled out")
+        return found
+
+    app.root = stick / "Beats"
+    (stick / "config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(app.marks, "check", check_and_pull_out)
+    rescan(app)
+    assert rows(app) == [] and app.marks.path.read_bytes() == before
+
+
+def test_marking_remembers_every_version(app, versions):
+    for beat in app.rows.values():
+        beat.path.write_bytes(beat.name.encode())
+    press(app, "<Home>")
+    press(app, "<f>")
+    names = ["Gameboy 160bpm bmin.mp3", "Gameboy 160bpm bmin_2.mp3", "Gameboy 160bpm bmin_3.mp3"]
+    wait(app, lambda: known_files(app) == names)
+
+
+def test_scan_remembers_beats_marked_before_files_were_remembered(app, stick):
+    fill(stick, "was geht 140bpm gmin")
+    (stick / "marks.json").write_text('{"wasgeht|140|gmin": {"favourite": true, "up_to_date": true}}', encoding="utf-8")
+    rescan(app)
+    wait(app, lambda: known_files(app) == ["was geht 140bpm gmin.mp3"])
+
+
 def test_unsaved_carry_over_is_reported_and_beats_still_load(app, stick, errors, monkeypatch):
     add_beat(stick, "x bpm140 gmin", -1)
     (stick / "marks.json").write_text('{"xbpm140||gmin": {"favourite": true}}', encoding="utf-8")

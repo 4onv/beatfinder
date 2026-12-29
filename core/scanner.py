@@ -26,6 +26,7 @@ class Beat:
     bpm: int | None
     key: str | None
     modified: float = 0.0
+    size: int = 0
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ def scan(root: Path, config: Config) -> ScanResult:
                 path = folder / filename
                 if path.suffix[1:].lower() in config.extensions and not is_short(path.stem):
                     bpm, key = parse_beat(path.stem, folder.name)
-                    beats.append(Beat(path, path.stem, shown_folder, bpm, key, _modified(path)))
+                    beats.append(Beat(path, path.stem, shown_folder, bpm, key, *_date_and_size(path)))
     beats = remove_duplicates(beats, config.extensions)
     unreadable = dict.fromkeys(Path(error.filename) for error in errors if not _is_locked_link(error))
     return ScanResult(sorted(beats, key=lambda beat: beat.name.casefold()), missing_folders, list(unreadable))
@@ -71,11 +72,12 @@ def _is_locked_link(error: OSError) -> bool:
         return False
 
 
-def _modified(path: Path) -> float:
+def _date_and_size(path: Path) -> tuple[float, int]:
     try:
-        return path.stat().st_mtime
+        details = path.stat()
     except OSError:
-        return 0.0
+        return 0.0, 0
+    return details.st_mtime, details.st_size
 
 
 def is_excluded(name: str, patterns: list[str]) -> bool:

@@ -49,7 +49,10 @@ They are stored in `marks.json`, next to `Beatfinder.exe` (or next to `main.py`)
 
 - Keep this file when you move or update Beatfinder.
 - `Beatfinder.exe` and `main.py` each use the file next to them. Stars set in one do not appear in the other.
-- Rename beats **before** you mark them. With another title, BPM or key, Beatfinder no longer recognizes the beat. Moving or converting files is fine.
+- You can rename, move or convert marked beats. After a new title, BPM or key, click `Rescan` or restart, and the star and tags are there again. If you rename only one of several versions, both beats have them.
+- Beatfinder recognizes a renamed beat by its content. This does not work if you also export it again, edit it (including its MP3 tags) or move it to another drive before the next scan, or if several new files have the same content.
+- A copy with another name gets no star or tags while the original is still there. If a beat is missing, for example because the stick is not plugged in, Beatfinder keeps its star and tags.
+- Beats marked with an older version of Beatfinder have to be found by one scan before you rename them.
 
 ## Keys in the result list
 

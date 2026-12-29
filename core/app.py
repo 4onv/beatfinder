@@ -12,9 +12,10 @@ from tkinter import filedialog, messagebox, ttk
 from core.config import Config, ConfigError, load_config, remember_beats_folder
 from core.dialogs import ask_tag
 from core.explorer import show_in_explorer
+from core.fingerprint import KnownFile
 from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
-from core.marks import Marks, MarksError
+from core.marks import FileCheck, Marks, MarksError
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanError, ScanResult, scan
@@ -92,7 +93,7 @@ class App:
         self.scanning = False
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
-        self.scan_results: queue.Queue[tuple[Path | None, ScanResult | Exception | None]] = queue.Queue()
+        self.scan_results: queue.Queue[tuple[Path | None, ScanResult | Exception | None, FileCheck]] = queue.Queue()
 
         self.name = tk.StringVar(window)
         self.bpm = tk.StringVar(window)
@@ -305,19 +306,21 @@ class App:
         self.window.after(QUEUE_POLL_MS, self._collect_scan)
 
     def _scan(self, config: Config) -> None:
-        folder = self.root
+        folder, check = self.root, FileCheck()
         try:
             folder = folder or find_beats_folder(config, self.config_path.parent)
             result = scan(folder, config) if folder and folder.is_dir() else None
+            if result:
+                check = self.marks.check(result.beats)
             if result and not folder.is_dir():
-                result = None  # the stick was pulled out, what was found until then is no longer there
+                result, check = None, FileCheck()  # the stick was pulled out, what was found until then is no longer there
         except Exception as error:  # without a result the window would wait forever
             result = error
-        self.scan_results.put((folder, result))
+        self.scan_results.put((folder, result, check))
 
     def _collect_scan(self) -> None:
         try:
-            self.beats_folder, result = self.scan_results.get_nowait()
+            self.beats_folder, result, check = self.scan_results.get_nowait()
         except queue.Empty:
             self.window.after(QUEUE_POLL_MS, self._collect_scan)
             return
@@ -336,12 +339,27 @@ class App:
             self.unreadable_button.grid()
         problem = ""
         try:
-            self.marks.carry_over(self.beats)
+            self.marks.carry_over(self.beats, check)
         except MarksError as error:
             problem = str(error)
         self._finish_scan(status)
+        self._remember_files(self.beats)
         if problem:
             self._show_error(problem)
+
+    def _remember_files(self, beats: list[Beat]) -> None:
+        """Marked beats can only be found under a new name if their files were read before."""
+        found: dict[Beat, KnownFile] = {}
+        reader = threading.Thread(target=lambda: found.update(self.marks.read_new_files(beats)), daemon=True)
+        reader.start()
+
+        def collect() -> None:
+            if reader.is_alive():
+                self.window.after(QUEUE_POLL_MS, collect)
+            else:
+                self.marks.remember(found)
+
+        self.window.after(QUEUE_POLL_MS, collect)
 
     def _describe_problem(self, result: ScanResult | None) -> str:
         if result:
@@ -472,9 +490,9 @@ class App:
     def toggle_favourite(self, beat: Beat | None = None) -> None:
         beat = beat or self.selected_beat()
         if beat:
-            self._mark(lambda: self.marks.toggle_favourite(beat))
+            self._mark(beat, lambda: self.marks.toggle_favourite(beat))
 
-    def _mark(self, change: Callable[[], None]) -> None:
+    def _mark(self, marked: Beat, change: Callable[[], None]) -> None:
         """Updates the rows in place. Building the list again would scroll and remove rows the filter no longer matches."""
         try:
             change()
@@ -486,6 +504,7 @@ class App:
             self.tree.set(row, "star", star)
             self.tree.set(row, "tags", tags)
         self._update_tag_filter()
+        self._remember_files([beat for beat in self.beats if group_key(beat) == group_key(marked)])
 
     def _update_tag_filter(self) -> None:
         tags = self.marks.tags()
@@ -502,7 +521,7 @@ class App:
         for tag in self.marks.tags():
             menu.add_command(
                 label=f"{'✓' if tag.casefold() in used else NOT_USED} {tag}",
-                command=lambda tag=tag: self._mark(lambda: self.marks.toggle_tag(beat, tag)),
+                command=lambda tag=tag: self._mark(beat, lambda: self.marks.toggle_tag(beat, tag)),
             )
         menu.add_command(label=f"{NOT_USED} {NEW_TAG}", command=lambda: self._add_new_tag(beat))
         return menu
@@ -512,7 +531,7 @@ class App:
         if tag and " ".join(tag.split()).casefold() == ALL_TAGS.casefold():
             self._show_error(TAG_NAME_TAKEN)
         elif tag:
-            self._mark(lambda: self.marks.add_tag(beat, tag))
+            self._mark(beat, lambda: self.marks.add_tag(beat, tag))
 
     def _popup(self, beat: Beat, x: int, y: int) -> None:
         if self.menu:

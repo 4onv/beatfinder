@@ -3,6 +3,7 @@ import os
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+from core.fingerprint import KnownFile, Place, drive_name, is_gone, path_on_drive, read_file
 from core.groups import group_key, old_group_key
 from core.scanner import Beat
 
@@ -19,6 +20,16 @@ class Mark:
     tags: tuple[str, ...] = ()
     # False for entries from before the newer BPM spellings, which can still belong to a beat with another key now.
     up_to_date: bool = field(default=False, compare=False)
+    # The files of the beat when they were last seen, to recognize them under a new name.
+    files: tuple[KnownFile, ...] = field(default=(), compare=False)
+
+
+@dataclass(frozen=True)
+class FileCheck:
+    """What the drive says about files of marked beats that are no longer where they were."""
+
+    gone: frozenset[Place] = frozenset()
+    candidates: dict[Beat, KnownFile] = field(default_factory=dict)  # new files that could be one of them
 
 
 class Marks:
@@ -37,28 +48,62 @@ class Marks:
             raise
         self._problem = ""
 
-    def carry_over(self, beats: list[Beat]) -> None:
-        """Moves marks to the new key of beats whose BPM was not recognized when they were marked."""
+    def check(self, beats: list[Beat]) -> FileCheck:
+        """Looks for renamed files. Reads from the drive, so it runs in the background and changes nothing."""
+        marks = self._marks
+        places = _places(beats)
+        listed = set(places.values())
+        drives = {drive: beat.path.anchor for beat, (drive, _) in places.items()}
+        known = [file for mark in marks.values() for file in mark.files]
+        gone = frozenset(file.place for file in known if file.place not in listed and is_gone(file, drives))
+        sizes = {size for mark in marks.values() for size, _ in _lost(mark, gone)}
+        known_places = {file.place for file in known}
+        candidates = {}
+        for beat in beats:
+            if beat.size in sizes and places[beat] not in known_places and (file := read_file(beat.path)):
+                candidates[beat] = file
+        return FileCheck(gone, candidates)
+
+    def carry_over(self, beats: list[Beat], check: FileCheck = FileCheck()) -> None:
+        """Moves marks to the new key of beats that were renamed or whose BPM was not recognized before."""
         if self._problem:
             return
-        marks = dict(self._marks)
-        moved = set()
-        for beat in beats:
-            old, new = old_group_key(beat), group_key(beat)
-            mark = self._marks.get(old)
-            if mark and not mark.up_to_date and old != new:
-                marks[new] = _merge(marks.get(new, Mark()), mark)
-                moved.add(old)
-        if not moved:
-            return
         in_use = {group_key(beat) for beat in beats}
-        for old in moved:
-            if old in in_use:
-                marks[old] = replace(marks[old], up_to_date=True)
-            else:
-                del marks[old]
+        marks = _follow_files(_follow_spellings(self._marks, beats, in_use), in_use, check)
+        if marks is self._marks:
+            return
         self._marks = marks  # even if saving fails, the marks are shown and the next scan tries again
         _write(self.path, marks)
+
+    def read_new_files(self, beats: list[Beat]) -> dict[Beat, KnownFile]:
+        """Reads files of marked beats that are new or were changed. Runs in the background and changes nothing."""
+        marks = self._marks
+        marked = [beat for beat in beats if group_key(beat) in marks]
+        found = {}
+        for beat, place in _places(marked).items():
+            known = next((file for file in marks[group_key(beat)].files if file.place == place), None)
+            if known and (known.size, known.modified) == (beat.size, beat.modified):
+                continue
+            if file := read_file(beat.path):
+                found[beat] = file
+        return found
+
+    def remember(self, files: dict[Beat, KnownFile]) -> None:
+        files = {beat: file for beat, file in files.items() if group_key(beat) in self._marks}
+        if self._problem or not files:
+            return
+        places = {file.place for file in files.values()}
+        marks = {
+            key: replace(mark, files=tuple(file for file in mark.files if file.place not in places))
+            for key, mark in self._marks.items()
+        }
+        for beat, file in files.items():
+            marks[group_key(beat)] = _add_file(marks[group_key(beat)], file)
+        self._marks = marks
+        try:
+            _write(self.path, marks)
+        except MarksError:
+            pass  # no star or tag is lost, and the next scan tries again
 
     def get(self, beat: Beat) -> Mark:
         return self._marks.get(group_key(beat), Mark())
@@ -98,9 +143,70 @@ class Marks:
         self._marks = marks
 
 
+def _follow_spellings(before: dict[str, Mark], beats: list[Beat], in_use: set[str]) -> dict[str, Mark]:
+    marks = dict(before)
+    moved = set()
+    for beat in beats:
+        old, new = old_group_key(beat), group_key(beat)
+        mark = before.get(old)
+        if mark and not mark.up_to_date and old != new:
+            marks[new] = _merge(marks.get(new, Mark()), mark)
+            moved.add(old)
+    for old in moved:
+        if old in in_use:
+            marks[old] = replace(marks[old], up_to_date=True)
+        else:
+            del marks[old]
+    return marks if moved else before
+
+
+def _follow_files(before: dict[str, Mark], in_use: set[str], check: FileCheck) -> dict[str, Mark]:
+    marks = dict(before)
+    found: dict[tuple[int, str], list[Beat]] = {}
+    for beat, file in check.candidates.items():
+        found.setdefault(file.content, []).append(beat)
+    moved = set()
+    for content, beats in found.items():
+        owners = [key for key, mark in before.items() if any(file.content == content for file in mark.files)]
+        new_keys = {group_key(beat) for beat in beats}
+        if len(owners) != 1 or len(new_keys) != 1:
+            continue  # it is not clear which beat is which
+        old, new = owners[0], new_keys.pop()
+        if old == new or content not in _lost(before[old], check.gone):
+            continue  # only moved or copied
+        mark = _merge(marks.get(new, Mark()), before[old])
+        for beat in beats:
+            mark = _add_file(mark, check.candidates[beat])
+        marks[new] = mark
+        left = (file for file in marks[old].files if file.content != content or file.place not in check.gone)
+        marks[old] = replace(marks[old], files=tuple(left))
+        moved.add(old)
+    for old in moved - in_use:
+        if all(file.place in check.gone for file in marks[old].files):
+            del marks[old]
+    return marks if moved else before
+
+
+def _places(beats: list[Beat]) -> dict[Beat, Place]:
+    drives = {anchor: drive_name(Path(anchor)) for anchor in {beat.path.anchor for beat in beats}}
+    return {beat: (drives[beat.path.anchor], path_on_drive(beat.path).casefold()) for beat in beats}
+
+
+def _lost(mark: Mark, gone: frozenset[Place]) -> set[tuple[int, str]]:
+    """Contents that are gone from a drive. If the same drive still has one, other files with it are copies."""
+    there = {(file.drive, file.content) for file in mark.files if file.place not in gone}
+    return {file.content for file in mark.files if file.place in gone and (file.drive, file.content) not in there}
+
+
+def _add_file(mark: Mark, file: KnownFile) -> Mark:
+    others = (known for known in mark.files if known.place != file.place)
+    return replace(mark, files=tuple(sorted((*others, file), key=lambda known: known.place)))
+
+
 def _merge(mark: Mark, other: Mark) -> Mark:
     tags = {tag.casefold(): tag for tag in (*other.tags, *mark.tags)}
-    return Mark(mark.favourite or other.favourite, tuple(tags[tag] for tag in sorted(tags)), up_to_date=True)
+    favourite = mark.favourite or other.favourite
+    return Mark(favourite, tuple(tags[tag] for tag in sorted(tags)), up_to_date=True, files=mark.files)
 
 
 def _read(path: Path) -> dict[str, Mark]:
@@ -123,12 +229,21 @@ def _parse(entry: object) -> Mark:
     if not isinstance(entry, dict):
         raise MarksError(WRONG_FORMAT)
     favourite, tags = entry.get("favourite", False), entry.get("tags", [])
-    up_to_date = entry.get("up_to_date", False)
+    up_to_date, files = entry.get("up_to_date", False), entry.get("files", [])
     if not isinstance(favourite, bool) or not isinstance(up_to_date, bool):
         raise MarksError(WRONG_FORMAT)
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         raise MarksError(WRONG_FORMAT)
-    return Mark(favourite, tuple(tags), up_to_date)
+    if not isinstance(files, list):
+        raise MarksError(WRONG_FORMAT)
+    return Mark(favourite, tuple(tags), up_to_date, tuple(_parse_file(file) for file in files))
+
+
+def _parse_file(entry: object) -> KnownFile:
+    types = {"drive": str, "path": str, "size": int, "modified": (int, float), "hash": str}
+    if not isinstance(entry, dict) or not all(isinstance(entry.get(name), kind) for name, kind in types.items()):
+        raise MarksError(WRONG_FORMAT)
+    return KnownFile(**{name: entry[name] for name in types})
 
 
 def _write(path: Path, marks: dict[str, Mark]) -> None:

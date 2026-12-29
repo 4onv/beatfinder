@@ -50,6 +50,12 @@ def test_beat_fields(tmp_path):
     )]
 
 
+def test_beat_knows_its_file_size(tmp_path):
+    touch(tmp_path, "Beats/x.mp3")
+    (tmp_path / "Beats/x.mp3").write_bytes(b"12345")
+    assert scan(tmp_path, make_config()).beats[0].size == 5
+
+
 def test_excludes_folder_at_any_depth(tmp_path):
     touch(tmp_path, "Beats/a/b/.SCRAPBOOK/x 90bpm emin.mp3", "Beats/a/b/y.mp3")
     assert names(scan(tmp_path, make_config(exclude=[".scrapbook"]))) == ["y"]
