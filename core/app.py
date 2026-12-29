@@ -102,6 +102,9 @@ class App:
         for variable in (self.name, self.bpm, self.bpm_to, self.key, self.favourites, self.incomplete, self.tag):
             variable.trace_add("write", self._schedule_search)
         window.protocol("WM_DELETE_WINDOW", self.close)
+        for key in ("<Up>", "<Down>"):
+            window.bind(key, lambda event, key=key: self._on_arrow(event, key))
+        window.bind("<<ComboboxSelected>>", self._on_choice)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
         window.after(PREVIEW_POLL_MS, self._watch_preview)
@@ -608,6 +611,18 @@ class App:
             self.play()
         else:
             self._update_player()
+
+    def _on_arrow(self, event: tk.Event, key: str) -> None:
+        """Clicking a button moves the focus there, but the arrows should still change the beat."""
+        if event.widget.winfo_class() in ("Treeview", "TCombobox", "TScale"):
+            return  # these use the arrows themselves
+        self.tree.focus_set()
+        self.tree.event_generate(key)
+
+    def _on_choice(self, event: tk.Event) -> None:
+        # A dropdown keeps the focus after a choice, and the next arrow would open it again.
+        if str(self.window.tk.call("focus")) == str(event.widget):
+            self.window.focus_set()
 
     def _on_space(self, _) -> str:
         self.toggle()

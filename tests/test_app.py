@@ -291,6 +291,65 @@ def test_space_toggles_and_arrows_switch_the_preview(app):
     assert app.preview.is_playing is False
 
 
+def press_focused(app, key):
+    """Sends the key to whatever has the focus, like a real keyboard."""
+    app.window.tk.call("event", "generate", app.window.tk.call("focus"), key)
+    app.window.update()
+
+
+def click_widget(app, widget):
+    widget.event_generate("<ButtonPress-1>", x=5, y=5)
+    widget.event_generate("<ButtonRelease-1>", x=5, y=5)
+    app.window.update()
+
+
+def test_arrows_move_through_the_list_after_clicking_play(app):
+    press(app, "<Home>")
+    click_widget(app, app.play_button)
+    press_focused(app, "<Down>")
+    press_focused(app, "<Down>")
+    press_focused(app, "<Up>")
+    assert app.preview.played == [
+        "Gameboy 160bpm bmin", "was geht 140bpm gmin", "was los 140bpm gmin", "was geht 140bpm gmin"]
+
+
+def test_arrows_move_through_the_list_from_other_buttons_and_fields(app):
+    press(app, "<Home>")
+    for widget in (app.rescan_button, app.name_entry):
+        app.tree.selection_set(app.tree.get_children()[0])
+        app.tree.focus(app.tree.get_children()[0])
+        widget.focus_force()
+        app.window.update()
+        press_focused(app, "<Down>")
+        assert app.selected_beat().name == "was geht 140bpm gmin"
+
+
+def test_first_arrow_without_a_selection_selects_the_first_beat(app):
+    app.name_entry.focus_force()
+    app.window.update()
+    press_focused(app, "<Down>")
+    assert app.selected_beat().name == "Gameboy 160bpm bmin"
+
+
+def test_arrows_move_through_the_list_after_choosing_from_a_dropdown(app):
+    press(app, "<Home>")
+    app.tag_filter.focus_force()
+    app.window.update()
+    app.tag_filter.event_generate("<<ComboboxSelected>>")
+    app.window.update()
+    press_focused(app, "<Down>")
+    assert app.selected_beat().name == "was geht 140bpm gmin"
+
+
+def test_arrow_in_a_dropdown_does_not_move_through_the_list(app):
+    press(app, "<Home>")
+    app.tag_filter.focus_force()
+    app.window.update()
+    press_focused(app, "<Down>")
+    app.window.tk.call("ttk::combobox::Unpost", app.tag_filter)
+    assert app.selected_beat().name == "Gameboy 160bpm bmin"
+
+
 def test_enter_opens_explorer_and_stops_preview(app, opened):
     find(app, "gameboy")
     press(app, "<space>")
