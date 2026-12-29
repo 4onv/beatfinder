@@ -88,6 +88,16 @@
 4. **Stick pulled out while saving:** the old `marks.json` stays intact. → Task 4
 5. **`New tag…` with a tag the beat already has:** must not remove it. → Task 6
 
+## Corrections after checking on Windows (2026-12-29, Tk 9.0.5)
+
+These take precedence over the tasks below.
+
+1. **Headings (Task 2):** the double-click handler returns `"break"` only on beat rows. Otherwise a quick second click on a heading does not reverse the order.
+2. **Indentation (Task 2):** `indent=0` for `Treeview`, otherwise `▶` can be cut off in version rows.
+3. **Closing a group (Task 2):** if one of its versions is selected, the top row gets selected. A running preview follows, as with the left arrow key.
+4. **Caps Lock (Tasks 3, 5, 6):** bind `R`, `F` and `T` in upper and lower case.
+5. **README (Task 7):** `main.py` and `Beatfinder.exe` each use the `marks.json` beside them.
+
 ## Files
 
 | File | |
