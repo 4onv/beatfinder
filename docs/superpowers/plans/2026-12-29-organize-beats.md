@@ -123,7 +123,7 @@ Before starting: `git switch -c feature/organize-beats`, then run the tests once
 - `group_key(beat: Beat) -> str`, `group_beats(beats: list[Beat]) -> list[Group]`
 - `sort_groups(groups: list[Group], column: str, descending: bool) -> list[Group]`, `column` is `name`, `bpm`, `key`, `folder` or `date`
 
-- [ ] **Write the tests** in `tests/test_groups.py`
+- [x] **Write the tests** in `tests/test_groups.py`
 
 ```python
 def make(stem, modified=0.0, folder="Beats"):
@@ -178,18 +178,18 @@ def test_sort_groups(column, descending, expected):
 ```
 
   In `tests/test_scanner.py`, `test_beat_fields` sets the file time with `os.utime(path, (1000, 1000))` and expects `modified=1000.0`.
-- [ ] **Run them** → fail
-- [ ] **Implement `beat_title`:** cut before the first BPM or key, `rstrip(" _-")`, remove the pattern below, `normalize`. If nothing is left before the details, use the whole name. Share the cutting with the existing `_title`.
+- [x] **Run them** → fail
+- [x] **Implement `beat_title`:** cut before the first BPM or key, `rstrip(" _-")`, remove the pattern below, `normalize`. If nothing is left before the details, use the whole name. Share the cutting with the existing `_title`.
 
 ```python
 VERSION = re.compile(r"(?:_\d{1,2}|[\s_]+v\d{1,2}|\s*\(\d{1,2}\))+$", re.IGNORECASE)
 ```
 
-- [ ] **Implement `group_key`:** `"<title>|<bpm>|<key>"` with an empty text for a missing value, or `beat.name.casefold()` if both are missing. `|` cannot occur in Windows file names, so the two never clash.
-- [ ] **Implement `group_beats` and `sort_groups`:** within a group newest first, then by name. When sorting, put groups without a value aside and append them at the end.
-- [ ] **Implement the date in `scan`:** `path.stat().st_mtime`, `0.0` on `OSError`. Read it **after** `remove_duplicates`, so only the files that are shown are asked.
-- [ ] **Run all tests** → green
-- [ ] **Commit:** `add beat dates, version groups and sorting`
+- [x] **Implement `group_key`:** `"<title>|<bpm>|<key>"` with an empty text for a missing value, or `beat.name.casefold()` if both are missing. `|` cannot occur in Windows file names, so the two never clash.
+- [x] **Implement `group_beats` and `sort_groups`:** within a group newest first, then by name. When sorting, put groups without a value aside and append them at the end.
+- [x] **Implement the date in `scan`:** `path.stat().st_mtime`, `0.0` on `OSError`. Read it **after** `remove_duplicates`, so only the files that are shown are asked.
+- [x] **Run all tests** → green
+- [x] **Commit:** `add beat dates, version groups and sorting`
 
 ## Task 2: Show groups, sorting and newest first
 
@@ -198,11 +198,11 @@ VERSION = re.compile(r"(?:_\d{1,2}|[\s_]+v\d{1,2}|\s*\(\d{1,2}\))+$", re.IGNOREC
 **Uses:** everything from Task 1
 **Provides:** `App.order: tuple[str, bool]` (start `("date", True)`), `App.sort_by(column: str)`, `App._on_click(event)`, tree columns `versions` and `date`
 
-- [ ] **Adapt the old tests**
+- [x] **Adapt the old tests**
   - `test_search.py`: `test_empty_query_finds_nothing` becomes `test_empty_query_finds_everything`.
   - `test_app.py`: in `stick` and all old tests, `was geht 140bpm gmin_2` becomes `was los 140bpm gmin`. Otherwise both would share a row now. Create the beats with `add_beat`, in the order `Gameboy`, `was geht`, `was los`, each one day older.
   - `test_clear_empties_all_fields` expects 3 rows. `test_hint_is_only_shown_without_results` loses its first line. `test_first_start_…` expects `3 beats` instead of the old hint.
-- [ ] **Write the new tests.** `test_starts_with_every_beat_newest_first` replaces `test_starts_empty_with_hint_and_count`.
+- [x] **Write the new tests.** `test_starts_with_every_beat_newest_first` replaces `test_starts_empty_with_hint_and_count`.
 
 ```python
 NOON = 1798455600  # 2026-12-28, midday in Europe
@@ -297,15 +297,15 @@ def test_click_on_a_heading_sorts_and_a_second_click_reverses(app):
     assert headings(app) == ["NAME", "BPM ▼", "KEY", "FOLDER", "DATE"]
 ```
 
-- [ ] **Run them** → fail
-- [ ] **`search`:** remove the early return for an empty `Query`. `HINT_EMPTY` is no longer needed.
-- [ ] **Columns:** keep `name` first in `columns` (the tests read it there) and set the visible order with `displaycolumns`: `name, versions, bpm, key, folder, date`. Date as `%Y-%m-%d`. Make the window wider: `line * 68` by `line * 42`.
-- [ ] **Rows:** `group.main` is the parent row, `group.others` are its children with `└` in `versions` and the muted tag `version`. Create `version` after `playing` and before `hover`. Remember open groups by `group_key` before rebuilding the list.
-- [ ] **Clicks:** `<Button-1>` on `versions` toggles `item(row, open=…)` and returns `"break"`, so the selection stays. `<Double-1>` calls the same handler first, because Tk reports two quick clicks as a double-click.
-- [ ] **Enter and double-click** open Explorer and return `"break"`.
-- [ ] **Status:** `3 beats` without a search, `2 matches` with one, plus ` · 5 files` if versions are hidden behind them.
-- [ ] **Run all tests** → green
-- [ ] **Commit:** `show all beats newest first with grouped versions and sortable columns`
+- [x] **Run them** → fail
+- [x] **`search`:** remove the early return for an empty `Query`. `HINT_EMPTY` is no longer needed.
+- [x] **Columns:** keep `name` first in `columns` (the tests read it there) and set the visible order with `displaycolumns`: `name, versions, bpm, key, folder, date`. Date as `%Y-%m-%d`. Make the window wider: `line * 68` by `line * 42`.
+- [x] **Rows:** `group.main` is the parent row, `group.others` are its children with `└` in `versions` and the muted tag `version`. Create `version` after `playing` and before `hover`. Remember open groups by `group_key` before rebuilding the list.
+- [x] **Clicks:** `<Button-1>` on `versions` toggles `item(row, open=…)` and returns `"break"`, so the selection stays. `<Double-1>` calls the same handler first, because Tk reports two quick clicks as a double-click.
+- [x] **Enter and double-click** open Explorer and return `"break"`.
+- [x] **Status:** `3 beats` without a search, `2 matches` with one, plus ` · 5 files` if versions are hidden behind them.
+- [x] **Run all tests** → green
+- [x] **Commit:** `show all beats newest first with grouped versions and sortable columns`
 
 ## Task 3: No BPM/key filter and random beat
 
@@ -313,7 +313,7 @@ def test_click_on_a_heading_sorts_and_a_second_click_reverses(app):
 
 **Provides:** `Query.incomplete: bool = False`, style `Toggle.TCheckbutton`, a filter row below the search fields, `App.incomplete: tk.BooleanVar`, `App.play_random()`, `App.random_button`
 
-- [ ] **Write the tests**
+- [x] **Write the tests**
 
 ```python
 def test_filter_for_missing_details(app, stick):
@@ -343,12 +343,12 @@ def test_random_beat_with_one_or_no_result(app):
     assert app.preview.played == ["Gameboy 160bpm bmin"] * 2
 ```
 
-- [ ] **Run them** → fail
-- [ ] **`Toggle.TCheckbutton`:** built like `_buttons`, without the checkbox symbol. `selected` uses `SELECTED` with an `ACCENT` border and comes first in the state list.
-- [ ] **Filter row:** `No BPM/key` on the left, `Random beat` on the right. The filter triggers `_schedule_search`, `clear()` switches it off. `Query.is_empty` takes it into account.
-- [ ] **`play_random`:** `random.choice` over the top rows without the selected one, then `_select` and `play`. Also on `<r>` in the list.
-- [ ] **Run all tests** → green
-- [ ] **Commit:** `add filter for missing details and random beat`
+- [x] **Run them** → fail
+- [x] **`Toggle.TCheckbutton`:** built like `_buttons`, without the checkbox symbol. `selected` uses `SELECTED` with an `ACCENT` border and comes first in the state list.
+- [x] **Filter row:** `No BPM/key` on the left, `Random beat` on the right. The filter triggers `_schedule_search`, `clear()` switches it off. `Query.is_empty` takes it into account.
+- [x] **`play_random`:** `random.choice` over the top rows without the selected one, then `_select` and `play`. Also on `<r>` in the list.
+- [x] **Run all tests** → green
+- [x] **Commit:** `add filter for missing details and random beat`
 
 ## Task 4: Store stars and tags (without the window)
 
@@ -366,7 +366,7 @@ def test_random_beat_with_one_or_no_result(app):
 }
 ```
 
-- [ ] **Write the tests** in `tests/test_marks.py` (`make` comes from `tests.test_groups`)
+- [x] **Write the tests** in `tests/test_marks.py` (`make` comes from `tests.test_groups`)
 
 ```python
 BEAT = make("x 90bpm emin")
@@ -422,12 +422,12 @@ def test_failed_save_changes_nothing(marks, monkeypatch):
     assert reload(marks).get(BEAT) == Mark(True, ())
 ```
 
-- [ ] **Run them** → fail
-- [ ] **Implement.** Read as `utf-8-sig` like `config.json`. Write to `marks.json.tmp` first, then `os.replace`. Only take over the new state after saving worked. After a failed `load`, every toggle raises the same error until a later `load` works.
-- [ ] **Messages:** `marks.json has a mistake in line 3, column 5.` for broken JSON, `marks.json is not in the expected format.` for wrong contents, `marks.json cannot be saved in this folder:` plus the folder for write errors.
-- [ ] **`.gitignore`:** add `marks.json` and `marks.json.tmp` next to `config.json`.
-- [ ] **Run all tests** → green
-- [ ] **Commit:** `store favourites and tags`
+- [x] **Run them** → fail
+- [x] **Implement.** Read as `utf-8-sig` like `config.json`. Write to `marks.json.tmp` first, then `os.replace`. Only take over the new state after saving worked. After a failed `load`, every toggle raises the same error until a later `load` works.
+- [x] **Messages:** `marks.json has a mistake in line 3, column 5.` for broken JSON, `marks.json is not in the expected format.` for wrong contents, `marks.json cannot be saved in this folder:` plus the folder for write errors.
+- [x] **`.gitignore`:** add `marks.json` and `marks.json.tmp` next to `config.json`.
+- [x] **Run all tests** → green
+- [x] **Commit:** `store favourites and tags`
 
 ## Task 5: Stars in the window
 
@@ -436,7 +436,7 @@ def test_failed_save_changes_nothing(marks, monkeypatch):
 **Uses:** `Marks`, `MarksError`, `_on_click` from Task 2, `Toggle.TCheckbutton` from Task 3
 **Provides:** `search(beats, query, marks: Marks)`, `Query.favourites: bool = False`, `App.marks`, `App.favourites: tk.BooleanVar`, `App.toggle_favourite(beat: Beat | None = None)`, `App._mark(change: Callable[[], None])`
 
-- [ ] **Write the tests.** `found` in `test_search.py` passes `Marks(Path("none"))`.
+- [x] **Write the tests.** `found` in `test_search.py` passes `Marks(Path("none"))`.
 
 ```python
 def stars(app):
@@ -483,13 +483,13 @@ def test_broken_marks_are_reported_and_beats_still_load(app, stick, errors):
     assert len(errors) == 2 and stars(app) == ["☆", "☆", "☆"]
 ```
 
-- [ ] **Run them** → fail
-- [ ] **Load:** `marks.json` is next to `config_path`. `rescan` loads it **before** `config.json`, so a mistake in one does not affect the other.
-- [ ] **Column `star`** (`★`/`☆`), visible to the left of `name`. `_on_click` toggles it and returns `"break"`. `<f>` in the list marks the selected beat.
-- [ ] **`_mark`** runs the change, shows a `MarksError` as a message, and otherwise updates star and tags directly in all visible rows. Do not rebuild the list, it would jump to the top.
-- [ ] **`★ Favourites`** as the first button in the filter row, `clear()` switches it off.
-- [ ] **Run all tests** → green
-- [ ] **Commit:** `add favourites`
+- [x] **Run them** → fail
+- [x] **Load:** `marks.json` is next to `config_path`. `rescan` loads it **before** `config.json`, so a mistake in one does not affect the other.
+- [x] **Column `star`** (`★`/`☆`), visible to the left of `name`. `_on_click` toggles it and returns `"break"`. `<f>` in the list marks the selected beat.
+- [x] **`_mark`** runs the change, shows a `MarksError` as a message, and otherwise updates star and tags directly in all visible rows. Do not rebuild the list, it would jump to the top.
+- [x] **`★ Favourites`** as the first button in the filter row, `clear()` switches it off.
+- [x] **Run all tests** → green
+- [x] **Commit:** `add favourites`
 
 ## Task 6: Tags in the window
 
@@ -498,7 +498,7 @@ def test_broken_marks_are_reported_and_beats_still_load(app, stick, errors):
 **Uses:** `Marks.toggle_tag`, `Marks.tags`, `App._mark`
 **Provides:** `ask_tag(parent: tk.Misc) -> str | None`, `Query.tag: str = ""`, `App.tag: tk.StringVar` (start `ALL_TAGS = "All tags"`), `App.tag_menu(beat: Beat) -> tk.Menu`
 
-- [ ] **Write the tests**
+- [x] **Write the tests**
 
 ```python
 @pytest.mark.parametrize("key, expected", [("<Return>", "sad"), ("<Escape>", None)])
@@ -552,28 +552,28 @@ def test_removing_the_last_use_of_a_tag_resets_its_filter(app):
     assert app.tag.get() == "All tags" and len(rows(app)) == 3
 ```
 
-- [ ] **Run them** → fail
-- [ ] **`ask_tag`:** small dark window with a text field and `Add`. Enter accepts, Escape cancels. Use `load_theme` and `darken_title_bar`, not `simpledialog`, which is white.
-- [ ] **`tag_menu`:** one entry per known tag, with `✓` if the beat has it, then `New tag…`. Colours from `core/theme.py`. Open it with `tk_popup`, on right-click at the mouse and on `<t>` at the selected row.
-- [ ] **Column `tags`** after `key`, separated by commas. **Filter** `All tags ▾` after `No BPM/key`. Update its list after every change and go back to `All tags` if the chosen tag no longer exists. `clear()` resets it.
-- [ ] **Run all tests** → green
-- [ ] **Commit:** `add tags`
+- [x] **Run them** → fail
+- [x] **`ask_tag`:** small dark window with a text field and `Add`. Enter accepts, Escape cancels. Use `load_theme` and `darken_title_bar`, not `simpledialog`, which is white.
+- [x] **`tag_menu`:** one entry per known tag, with `✓` if the beat has it, then `New tag…`. Colours from `core/theme.py`. Open it with `tk_popup`, on right-click at the mouse and on `<t>` at the selected row.
+- [x] **Column `tags`** after `key`, separated by commas. **Filter** `All tags ▾` after `No BPM/key`. Update its list after every change and go back to `All tags` if the chosen tag no longer exists. `clear()` resets it.
+- [x] **Run all tests** → green
+- [x] **Commit:** `add tags`
 
 ## Task 7: README, check by hand and build
 
 **Files:** `README.md`
 
-- [ ] **README:** "Fill in at least one field" is no longer true. Describe sorting, versions, stars and tags, the filters and `Random beat`. Add `F`, `T`, `R` and the left/right arrow keys to the key table. Mention `marks.json`: keep it when you move Beatfinder, and rename beats **before** you mark them.
-- [ ] **Check with the real stick:** `.venv\Scripts\python main.py --root F:\` (adjust the drive)
+- [x] **README:** "Fill in at least one field" is no longer true. Describe sorting, versions, stars and tags, the filters and `Random beat`. Add `F`, `T`, `R` and the left/right arrow keys to the key table. Mention `marks.json`: keep it when you move Beatfinder, and rename beats **before** you mark them.
+- [x] **Check with the real stick:** `.venv\Scripts\python main.py --root F:\` (adjust the drive)
   - The list is there right after the scan, the newest beat is at the top.
   - `gameboy` shows one row. Its `+` number matches the versions in the folder.
   - Look through about 20 groups: does anything share a row that should not? If so, add the names to `test_different_beats_stay_apart` first and then change the rule.
   - Set a star and a tag, restart, both are still there.
   - Right-click menu and `New tag…` are dark and open in the right place.
   - Arrow keys through an open group while a beat plays.
-- [ ] **All tests** → green
-- [ ] **Commit:** `document browsing, favourites and tags`
-- [ ] **Build** with `build_windows.bat`. **Ask before copying to the stick.** Only replace `Beatfinder.exe`, keep `config.json` and `marks.json`.
+- [x] **All tests** → green
+- [x] **Commit:** `document browsing, favourites and tags`
+- [x] **Build** with `build_windows.bat`. **Ask before copying to the stick.** Only replace `Beatfinder.exe`, keep `config.json` and `marks.json`.
 
 ---
 

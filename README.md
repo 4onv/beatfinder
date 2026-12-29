@@ -1,6 +1,6 @@
 # Beatfinder
 
-Finds beats in a folder or on a USB stick by name, BPM and key, plays them and shows them in Explorer. The program only reads, your beats are never changed.
+Finds beats in a folder or on a USB stick by name, BPM and key, plays them and shows them in Explorer. You can mark beats with a star and tags. The program only reads your beats, it never changes them.
 
 ## Getting started
 
@@ -16,9 +16,17 @@ Beatfinder remembers the drive itself, not its letter. It finds your stick again
 
 To choose another folder later, click `Beat folder…` at the bottom right.
 
+## Browsing
+
+Without a search, Beatfinder shows all beats, the last changed one first. Click `NAME`, `BPM`, `KEY`, `FOLDER` or `DATE` to sort, click again to reverse the order.
+
+**Versions** of a beat share one row, led by the newest. `+2` means there are two more: click it to open or close the group. Files belong together if title, BPM and key are the same, such as `night drive 140bpm f#min`, `night drive 140bpm f#min_2` and `night drive v3 140bpm f#min`. Files with neither BPM nor key are never grouped.
+
+`Random beat` plays any beat from the current list.
+
 ## Searching
 
-Fill in at least one field. Several fields apply together.
+Fill in one or more fields. Several fields apply together.
 
 | Field | Example | Meaning |
 |---|---|---|
@@ -28,12 +36,28 @@ Fill in at least one field. Several fields apply together.
 
 BPM and key come from the file name, such as `night drive 140bpm f#min.mp3`. If they are missing there, the folder name counts, as long as it matches the beat.
 
+The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields and these filters.
+
+## Stars and tags
+
+Click `☆` to mark a favourite. Right-click a beat to choose its tags or add a new one. Stars and tags belong to the beat with all its versions, so the next version you export has them too.
+
+They are stored in `marks.json`, next to `Beatfinder.exe` (or next to `main.py`):
+
+- Keep this file when you move or update Beatfinder.
+- `Beatfinder.exe` and `main.py` each use the file next to them. Stars set in one do not appear in the other.
+- Rename beats **before** you mark them. With another title, BPM or key, Beatfinder no longer recognizes the beat. Moving or converting files is fine.
+
 ## Keys in the result list
 
 | Key | Effect |
 |---|---|
 | Space | Play / stop |
-| Arrow keys | Change the beat, a running preview follows |
+| Up / down | Change the beat, a running preview follows |
+| Right / left | Open / close the versions |
+| `F` | Set or remove the star |
+| `T` | Choose tags |
+| `R` | Play a random beat |
 | Enter or double-click | Show in Explorer |
 
 The bar at the bottom shows how far the beat has played. Click it to jump to a position, or drag it.
