@@ -63,7 +63,7 @@ They are stored in `marks.json`, next to `Beatfinder.exe` (or next to `main.py`)
 | `R` | Play a random beat |
 | Enter or double-click | Show in Explorer |
 
-Up and down also work after you click a button or type in a search field, without clicking the list again.
+Up and down also work after you click a button or type in a search field, without clicking the list again. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
 
 The bar at the bottom shows how far the beat has played. Click it to jump to a position, or drag it.
 

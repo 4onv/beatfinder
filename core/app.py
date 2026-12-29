@@ -107,6 +107,9 @@ class App:
         window.protocol("WM_DELETE_WINDOW", self.close)
         for key in ("<Up>", "<Down>"):
             window.bind(key, lambda event, key=key: self._on_arrow(event, key))
+        for key in "rR":
+            window.bind(f"<{key}>", self._on_random_key)
+            self._ignore_with_modifiers(window, key)
         window.bind("<<ComboboxSelected>>", self._on_choice)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
@@ -222,16 +225,12 @@ class App:
         self.tree.bind("<FocusIn>", lambda _: self.window.after_idle(self._select_first))
         self.tree.bind("<space>", self._on_space)
         self.tree.bind("<Return>", self._on_return)
-        for key in "rR":
-            self.tree.bind(f"<{key}>", lambda _: self.play_random())
         for key in "fF":
             self.tree.bind(f"<{key}>", lambda _: self.toggle_favourite())
         for key in "tT":
             self.tree.bind(f"<{key}>", self._on_tag_key)
-        # Tk also runs <f> for Ctrl+F, unless there is a more specific binding.
-        for key in "rRfFtT":
-            for modifier in ("Control", "Alt"):
-                self.tree.bind(f"<{modifier}-{key}>", lambda _: None)
+        for key in "fFtT":
+            self._ignore_with_modifiers(self.tree, key)
         self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
@@ -631,6 +630,18 @@ class App:
             return  # these use the arrows themselves
         self.tree.focus_set()
         self.tree.event_generate(key)
+
+    def _on_random_key(self, event: tk.Event) -> None:
+        if event.widget.winfo_class() == "TEntry":
+            return  # there it is only a letter
+        self.play_random()
+        self.tree.focus_set()  # so that space stops the beat
+
+    @staticmethod
+    def _ignore_with_modifiers(widget: tk.Misc, key: str) -> None:
+        """Tk also runs <f> for Ctrl+F, unless there is a more specific binding."""
+        for modifier in ("Control", "Alt"):
+            widget.bind(f"<{modifier}-{key}>", lambda _: None)
 
     def _on_choice(self, event: tk.Event) -> None:
         # A dropdown keeps the focus after a choice, and the next arrow would open it again.

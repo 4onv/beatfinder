@@ -691,6 +691,39 @@ def test_r_plays_a_random_beat_even_with_caps_lock(app):
     assert len(app.preview.played) == 2
 
 
+def test_r_works_without_a_selection_and_space_stops_it(app):
+    for widget in (app.window, app.rescan_button, app.play_button, app.random_button, app.tag_filter):
+        app.preview.played.clear()
+        app.tree.selection_set()
+        widget.focus_force()
+        app.window.update()
+        assert app.selected_beat() is None
+        press_focused(app, "<r>")
+        assert app.preview.played == [app.selected_beat().name], widget
+        press_focused(app, "<space>")
+        assert app.preview.is_playing is False, widget
+
+
+def test_r_in_a_text_field_is_only_a_letter(app):
+    entries = [widget for widget in app.name_entry.master.winfo_children() if widget.winfo_class() == "TEntry"]
+    assert len(entries) == 3
+    for entry in entries:
+        entry.focus_force()
+        app.window.update()
+        press_focused(app, "<r>")
+        assert entry.get() == "r"
+    assert app.preview.played == []
+
+
+def test_r_does_nothing_with_ctrl_or_alt_outside_the_list(app):
+    app.rescan_button.focus_force()
+    app.window.update()
+    for modifier in ("Control", "Alt", "Control-Alt"):
+        for key in "rR":
+            press_focused(app, f"<{modifier}-{key}>")
+            assert app.preview.played == [], (modifier, key)
+
+
 def stars(app):
     return [app.tree.set(row, "star") for row in app.tree.get_children()]
 
