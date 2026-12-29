@@ -1,6 +1,6 @@
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core.config import Config
@@ -18,6 +18,7 @@ class Beat:
     folder: str
     bpm: int | None
     key: str | None
+    modified: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -44,8 +45,15 @@ def scan(root: Path, config: Config) -> ScanResult:
                 if path.suffix[1:].lower() in config.extensions and not is_short(path.stem):
                     bpm, key = parse_beat(path.stem, folder.name)
                     beats.append(Beat(path, path.stem, shown_folder, bpm, key))
-    beats = remove_duplicates(beats, config.extensions)
+    beats = [replace(beat, modified=_modified(beat.path)) for beat in remove_duplicates(beats, config.extensions)]
     return ScanResult(sorted(beats, key=lambda beat: beat.name.casefold()), missing_folders)
+
+
+def _modified(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def is_excluded(name: str, patterns: list[str]) -> bool:

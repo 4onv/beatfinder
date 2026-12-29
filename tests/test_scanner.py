@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from core.config import Config
@@ -20,13 +22,16 @@ def names(result):
 
 
 def test_beat_fields(tmp_path):
-    touch(tmp_path, "Beats/FL 25.2 Beats/perimeter 93bpm emin/rappen auf perimeter.mp3")
+    path = "Beats/FL 25.2 Beats/perimeter 93bpm emin/rappen auf perimeter.mp3"
+    touch(tmp_path, path)
+    os.utime(tmp_path / path, (1000, 1000))
     assert scan(tmp_path, make_config()).beats == [Beat(
         path=tmp_path / "Beats/FL 25.2 Beats/perimeter 93bpm emin/rappen auf perimeter.mp3",
         name="rappen auf perimeter",
         folder="Beats/FL 25.2 Beats/perimeter 93bpm emin",
         bpm=93,
         key="emin",
+        modified=1000.0,
     )]
 
 
