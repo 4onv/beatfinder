@@ -5,7 +5,8 @@ from core.marks import Marks
 from core.scanner import Beat
 from core.text import normalize
 
-BPM_INPUT = re.compile(r"(\d+)(?:\s*[-–—]\s*(\d+))?")
+DECIMALS = r"(?:[.,]\d+)?"  # beats are stored without them, so they do not count here either
+BPM_INPUT = re.compile(rf"(\d+){DECIMALS}(?:\s*[-–—]\s*(\d+){DECIMALS})?")
 
 
 def parse_bpm_input(text: str) -> tuple[int, int] | None:

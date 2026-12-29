@@ -44,6 +44,26 @@ def test_invalid_bpm_range(first, last):
         parse_bpm_range(first, last)
 
 
+@pytest.mark.parametrize("first, last, expected", [
+    ("92.5", "", (92, 92)), ("92,5", "", (92, 92)), ("", "92.5", (0, 92)), ("", "92,5", (0, 92)),
+    ("92.5", "100", (92, 100)), ("90", "92,5", (90, 92)), ("92.5-100", "", (92, 100)),
+])
+def test_decimals_are_accepted(first, last, expected):
+    assert parse_bpm_range(first, last) == expected
+
+
+@pytest.mark.parametrize("text", ["92.", ".5", "92.5.1", "92,", ","])
+def test_incomplete_decimals_are_invalid(text):
+    with pytest.raises(ValueError):
+        parse_bpm_input(text)
+
+
+def test_beat_with_decimal_bpm_is_found_with_and_without_decimals():
+    beats = make_beats("x 92.5bpm gmin", "y 93bpm gmin")
+    for text in ("92", "92.5", "92,5"):
+        assert found(beats, bpm=parse_bpm_input(text)) == ["x 92.5bpm gmin"]
+
+
 @pytest.mark.parametrize("name", ["was", "WAS", "wasgeht", "geht was"])
 def test_name_search(name):
     beats = make_beats("was geht 140bpm gmin", "Gameboy 160bpm bmin")

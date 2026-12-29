@@ -207,3 +207,11 @@ def test_broken_file_is_not_touched_by_carrying_over(marks):
         marks.load()
     marks.carry_over([make("x bpm140 gmin")])
     assert marks.path.read_text(encoding="utf-8") == "{"
+
+
+def test_marks_of_a_beat_with_a_decimal_bpm_keep_their_entry(marks):
+    beat = make("x 92.5bpm gmin")
+    store(marks, {"x|92|gmin": SAD})
+    marks.carry_over([beat])
+    assert marks.get(beat) == Mark(True, ("sad",))
+    assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["x|92|gmin"]
