@@ -27,6 +27,7 @@ class Query:
     key: str | None
     incomplete: bool = False
     favourites: bool = False
+    tag: str = ""
 
     @property
     def words(self) -> list[str]:
@@ -34,7 +35,7 @@ class Query:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.words or self.bpm or self.key or self.incomplete or self.favourites)
+        return not (self.words or self.bpm or self.key or self.incomplete or self.favourites or self.tag)
 
 
 def search(beats: list[Beat], query: Query, marks: Marks) -> list[Beat]:
@@ -50,6 +51,8 @@ def _matches(beat: Beat, words: list[str], query: Query, marks: Marks) -> bool:
     if query.incomplete and beat.bpm is not None and beat.key is not None:
         return False
     if query.favourites and not marks.get(beat).favourite:
+        return False
+    if query.tag and query.tag.casefold() not in (tag.casefold() for tag in marks.get(beat).tags):
         return False
     name = normalize(beat.name)
     return all(word in name for word in words)

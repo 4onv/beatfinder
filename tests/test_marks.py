@@ -82,3 +82,10 @@ def test_failed_save_changes_nothing(marks, monkeypatch):
         marks.toggle_tag(BEAT, "sad")
     assert marks.get(BEAT) == Mark(True, ())
     assert reload(marks).get(BEAT) == Mark(True, ())
+
+
+def test_adding_a_tag_twice_keeps_it(marks):
+    marks.add_tag(BEAT, "sad")
+    marks.add_tag(BEAT, " SAD ")
+    marks.add_tag(BEAT, " ")
+    assert marks.get(BEAT).tags == ("sad",)

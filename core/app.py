@@ -10,6 +10,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from core.config import Config, ConfigError, load_config, remember_beats_folder
+from core.dialogs import ask_tag
 from core.explorer import show_in_explorer
 from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
@@ -18,7 +19,9 @@ from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
 from core.search import Query, parse_bpm_input, search
-from core.theme import ACCENT_LIGHT, BACKGROUND, HOVER, MUTED, STRIPE, darken_title_bar, load_theme
+from core.theme import (
+    ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
+)
 
 TITLE = "Beatfinder"
 SEARCH_DELAY_MS = 50
@@ -31,6 +34,9 @@ HINT_BPM = "Enter the BPM as 140 or 130-150."
 ASK_FOLDER = "Where are your beats?\nChoose the folder or USB stick they are on."
 NOTHING_SELECTED = "No beat selected"
 NO_TIME = "–:––"
+ALL_TAGS = "All tags"
+NEW_TAG = "New tag…"
+NOT_USED = "\u2003"  # as wide as ✓
 
 PLAYING_MARK = "▶"
 VERSION_MARK = "└"
@@ -69,6 +75,7 @@ class App:
         self.dragged_to: float | None = None
         self.scanning = False
         self.search_job: str | None = None
+        self.menu: tk.Menu | None = None
         self.scan_results: queue.Queue[tuple[Path | None, ScanResult | OSError | None]] = queue.Queue()
 
         self.name = tk.StringVar(window)
@@ -76,6 +83,7 @@ class App:
         self.key = tk.StringVar(window)
         self.favourites = tk.BooleanVar(window)
         self.incomplete = tk.BooleanVar(window)
+        self.tag = tk.StringVar(window, ALL_TAGS)
         self.volume = tk.DoubleVar(window, START_VOLUME)
         self.status = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
@@ -87,7 +95,7 @@ class App:
 
         self._build()
         self.preview.set_volume(START_VOLUME)
-        for variable in (self.name, self.bpm, self.key, self.favourites, self.incomplete):
+        for variable in (self.name, self.bpm, self.key, self.favourites, self.incomplete, self.tag):
             variable.trace_add("write", self._schedule_search)
         window.protocol("WM_DELETE_WINDOW", self.close)
         self.name_entry.focus_set()
@@ -153,12 +161,15 @@ class App:
 
     def _build_filters(self, fields: ttk.Frame, gap: int) -> ttk.Frame:
         filters = ttk.Frame(fields)
-        filters.columnconfigure(2, weight=1)
+        filters.columnconfigure(3, weight=1)
         for column, (text, variable) in enumerate(((f"{STAR} Favourites", self.favourites), ("No BPM/key", self.incomplete))):
             ttk.Checkbutton(filters, text=text, variable=variable, style="Toggle.TCheckbutton").grid(
-                row=0, column=column, padx=(0, gap))
+                row=0, column=column, sticky="ns", padx=(0, gap))
+        self.tag_filter = ttk.Combobox(
+            filters, textvariable=self.tag, values=[ALL_TAGS], width=16, state="readonly", font=load_theme(self.window).body)
+        self.tag_filter.grid(row=0, column=2, sticky="ns")
         self.random_button = ttk.Button(filters, text="Random beat", command=self.play_random)
-        self.random_button.grid(row=0, column=2, sticky="e")
+        self.random_button.grid(row=0, column=3, sticky="nse")
         return filters
 
     def _build_table(self, line: int) -> ttk.Frame:
@@ -166,17 +177,18 @@ class App:
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(
-            table, columns=("name", "bpm", "key", "folder", "versions", "date", "star"), show="tree headings",
-            selectmode="browse", displaycolumns=("star", "name", "versions", "bpm", "key", "folder", "date"),
+            table, columns=("name", "bpm", "key", "folder", "versions", "date", "star", "tags"), show="tree headings",
+            selectmode="browse", displaycolumns=("star", "name", "versions", "bpm", "key", "tags", "folder", "date"),
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
         for column, width, stretch in (
-            ("star", 2, False), ("name", 22, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("folder", 18, True),
-            ("date", 7, False),
+            ("star", 2, False), ("name", 19, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("tags", 9, False),
+            ("folder", 13, True), ("date", 7, False),
         ):
             self.tree.column(column, width=line * width, minwidth=line * min(width, 3), stretch=stretch, anchor="w")
         for column in SORTABLE:
             self.tree.heading(column, anchor="w", command=lambda column=column: self.sort_by(column))
+        self.tree.heading("tags", text="TAGS", anchor="w")
         self._show_order()
         # The tag created first wins, so hovering has to come before the stripes.
         self.tree.tag_configure("playing", foreground=ACCENT_LIGHT)
@@ -203,6 +215,9 @@ class App:
             self.tree.bind(f"<{key}>", lambda _: self.play_random())
         for key in "fF":
             self.tree.bind(f"<{key}>", lambda _: self.toggle_favourite())
+        for key in "tT":
+            self.tree.bind(f"<{key}>", self._on_tag_key)
+        self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
@@ -251,6 +266,7 @@ class App:
             self.marks.load()
         except MarksError as error:
             self._show_error(str(error))
+        self._update_tag_filter()
         try:
             self.config = load_config(self.config_path)
         except ConfigError as error:
@@ -335,7 +351,7 @@ class App:
         try:
             query = Query(
                 self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None, self.incomplete.get(),
-                self.favourites.get(),
+                self.favourites.get(), "" if self.tag.get() == ALL_TAGS else self.tag.get(),
             )
         except ValueError:
             self._show_beats([], HINT_BPM)
@@ -388,13 +404,14 @@ class App:
         self._update_player()
 
     def _insert(self, parent: str, beat: Beat, versions: str, tags: tuple[str, ...]) -> str:
-        values = (beat.name, beat.bpm or "", beat.key or "", beat.folder, versions, format_date(beat.modified), self._star(beat))
+        values = (beat.name, beat.bpm or "", beat.key or "", beat.folder, versions, format_date(beat.modified), *self._marks_of(beat))
         row = self.tree.insert(parent, "end", values=values, tags=tags)
         self.rows[row] = beat
         return row
 
-    def _star(self, beat: Beat) -> str:
-        return STAR if self.marks.get(beat).favourite else NO_STAR
+    def _marks_of(self, beat: Beat) -> tuple[str, str]:
+        mark = self.marks.get(beat)
+        return STAR if mark.favourite else NO_STAR, ", ".join(mark.tags)
 
     def toggle_favourite(self, beat: Beat | None = None) -> None:
         beat = beat or self.selected_beat()
@@ -409,7 +426,41 @@ class App:
             self._show_error(str(error))
             return
         for row, beat in self.rows.items():
-            self.tree.set(row, "star", self._star(beat))
+            star, tags = self._marks_of(beat)
+            self.tree.set(row, "star", star)
+            self.tree.set(row, "tags", tags)
+        self._update_tag_filter()
+
+    def _update_tag_filter(self) -> None:
+        tags = self.marks.tags()
+        self.tag_filter.configure(values=[ALL_TAGS, *tags])
+        if self.tag.get() not in (ALL_TAGS, *tags):
+            self.tag.set(ALL_TAGS)
+
+    def tag_menu(self, beat: Beat) -> tk.Menu:
+        menu = tk.Menu(
+            self.window, tearoff=False, background=FIELD, foreground=TEXT, activebackground=SELECTED,
+            activeforeground=TEXT, borderwidth=0, relief="flat", font=load_theme(self.window).body,
+        )
+        used = {tag.casefold() for tag in self.marks.get(beat).tags}
+        for tag in self.marks.tags():
+            menu.add_command(
+                label=f"{'✓' if tag.casefold() in used else NOT_USED} {tag}",
+                command=lambda tag=tag: self._mark(lambda: self.marks.toggle_tag(beat, tag)),
+            )
+        menu.add_command(label=f"{NOT_USED} {NEW_TAG}", command=lambda: self._add_new_tag(beat))
+        return menu
+
+    def _add_new_tag(self, beat: Beat) -> None:
+        tag = ask_tag(self.window)
+        if tag:
+            self._mark(lambda: self.marks.add_tag(beat, tag))
+
+    def _popup(self, beat: Beat, x: int, y: int) -> None:
+        if self.menu:
+            self.menu.destroy()  # not right after closing, Windows may still have to run the chosen entry
+        self.menu = self.tag_menu(beat)
+        self.menu.tk_popup(x, y)
 
     def _is_open(self, row: str) -> bool:
         return bool(self.tree.get_children(row)) and self.tree.tk.getboolean(self.tree.item(row, "open"))
@@ -496,6 +547,7 @@ class App:
             variable.set("")
         for variable in (self.favourites, self.incomplete):
             variable.set(False)
+        self.tag.set(ALL_TAGS)
         self.name_entry.focus_set()
 
     def play(self) -> None:
@@ -573,6 +625,19 @@ class App:
             self.toggle_favourite(self.rows[row])
             return "break"
         return None
+
+    def _on_right_click(self, event: tk.Event) -> None:
+        row, _ = self._cell(event)
+        if row:
+            self._popup(self.rows[row], event.x_root, event.y_root)
+
+    def _on_tag_key(self, _) -> None:
+        if not self.tree.selection():
+            return
+        row = self.tree.selection()[0]
+        self.tree.see(row)
+        x, y, _, height = self.tree.bbox(row, "name")
+        self._popup(self.rows[row], self.tree.winfo_rootx() + x, self.tree.winfo_rooty() + y + height)
 
     def _on_double_click(self, event: tk.Event) -> str | None:
         if self._on_click(event):

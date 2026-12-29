@@ -644,3 +644,58 @@ def test_broken_marks_are_reported_and_beats_still_load(app, stick, errors):
     press(app, "<Home>")
     press(app, "<f>")
     assert len(errors) == 2 and stars(app) == ["☆", "☆", "☆"]
+
+
+def test_new_tag_is_offered_for_other_beats_and_can_be_filtered(app, monkeypatch):
+    first, second = (app.rows[row] for row in app.tree.get_children()[:2])
+    monkeypatch.setattr(app_module, "ask_tag", lambda _: "for Juli")
+    app.tag_menu(first).invoke("end")
+    app.tag_menu(second).invoke(0)
+    assert [app.tree.set(row, "tags") for row in app.tree.get_children()] == ["for Juli", "for Juli", ""]
+    assert app.tag_menu(second).entrycget(0, "label") == "✓ for Juli"
+    app.tag.set("for Juli")
+    settle(app)
+    assert rows(app) == [first.name, second.name]
+    app.clear()
+    settle(app)
+    assert len(rows(app)) == 3
+
+
+@pytest.mark.parametrize("answer", [None, "  ", "SAD"])
+def test_new_tag_never_removes_one(app, monkeypatch, answer):
+    beat = app.rows[app.tree.get_children()[0]]
+    app.marks.toggle_tag(beat, "sad")
+    monkeypatch.setattr(app_module, "ask_tag", lambda _: answer)
+    app.tag_menu(beat).invoke("end")
+    assert app.marks.get(beat).tags == ("sad",)
+
+
+def test_removing_the_last_use_of_a_tag_resets_its_filter(app):
+    beat = app.rows[app.tree.get_children()[0]]
+    app.marks.toggle_tag(beat, "sad")
+    app.tag.set("sad")
+    settle(app)
+    app.tag_menu(beat).invoke(0)
+    settle(app)
+    assert app.tag.get() == "All tags" and len(rows(app)) == 3
+
+
+def test_t_and_right_click_open_the_tag_menu(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(app, "_popup", lambda beat, x, y: shown.append(beat.name))
+    press(app, "<Home>")
+    press(app, "<t>")
+    press(app, "<T>")
+    x, y, _, height = app.tree.bbox(app.tree.get_children()[1], "name")
+    app.tree.event_generate("<Button-3>", x=x + 5, y=y + height // 2)
+    app.tree.event_generate("<Button-3>", x=x + 5, y=5)
+    assert shown == ["Gameboy 160bpm bmin", "Gameboy 160bpm bmin", "was geht 140bpm gmin"]
+
+
+@pytest.mark.parametrize("size", ["default", "smallest"])
+def test_all_columns_fit_into_the_window(app, size):
+    if size == "smallest":
+        app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    shown = app.tree["displaycolumns"]
+    assert sum(app.tree.column(column, "width") for column in ("#0", *shown)) <= app.tree.winfo_width()

@@ -49,6 +49,10 @@ class Marks:
         mark = self.get(beat)
         self._save(beat, replace(mark, favourite=not mark.favourite))
 
+    def add_tag(self, beat: Beat, tag: str) -> None:
+        if " ".join(tag.split()).casefold() not in (known.casefold() for known in self.get(beat).tags):
+            self.toggle_tag(beat, tag)
+
     def toggle_tag(self, beat: Beat, tag: str) -> None:
         tag = " ".join(tag.split())
         if not tag:
