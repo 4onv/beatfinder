@@ -1,4 +1,5 @@
 import os
+import sys
 
 import pytest
 
@@ -78,6 +79,66 @@ def test_missing_search_folder_is_reported(tmp_path):
     touch(tmp_path, "Beats/x.mp3")
     result = scan(tmp_path, make_config(["Beats", "Collabs"]))
     assert result.missing_folders == ["Collabs"]
+    assert names(result) == ["x"]
+
+
+def before_listing(monkeypatch, folder, action):
+    """Runs the action right before the scan lists this folder."""
+    scandir = os.scandir
+
+    def list_folder(path):
+        if os.fspath(path) == str(folder):
+            action()
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", list_folder)
+
+
+def deny(monkeypatch, folder):
+    def refuse():
+        raise PermissionError(13, "Access is denied", str(folder))
+
+    before_listing(monkeypatch, folder, refuse)
+
+
+def test_unreadable_folder_is_reported_and_the_other_beats_are_listed(tmp_path, monkeypatch):
+    touch(tmp_path, "Beats/a/a.mp3", "Beats/b/b.mp3", "Beats/c/c.mp3")
+    deny(monkeypatch, tmp_path / "Beats/b")
+    result = scan(tmp_path, make_config())
+    assert result.unreadable_folders == [tmp_path / "Beats/b"]
+    assert names(result) == ["a", "c"]
+
+
+def test_folder_that_disappears_during_the_scan_is_reported(tmp_path, monkeypatch):
+    touch(tmp_path, "Beats/a/a.mp3", "Beats/b/b.mp3")
+    before_listing(monkeypatch, tmp_path / "Beats/b", lambda: (tmp_path / "Beats/b").rename(tmp_path / "gone"))
+    result = scan(tmp_path, make_config())
+    assert result.unreadable_folders == [tmp_path / "Beats/b"]
+    assert names(result) == ["a"]
+
+
+def test_unreadable_folder_inside_two_search_folders_is_reported_once(tmp_path, monkeypatch):
+    touch(tmp_path, "Beats/Trap/b/b.mp3")
+    deny(monkeypatch, tmp_path / "Beats/Trap/b")
+    assert scan(tmp_path, make_config(["Beats", "Beats/Trap"])).unreadable_folders == [tmp_path / "Beats/Trap/b"]
+
+
+def test_excluded_folder_is_not_reported_as_unreadable(tmp_path, monkeypatch):
+    touch(tmp_path, "Beats/x.mp3", "Beats/Backup/old.mp3")
+    deny(monkeypatch, tmp_path / "Beats/Backup")
+    assert scan(tmp_path, make_config(exclude=["Backup"])).unreadable_folders == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has these links")
+def test_locked_windows_link_is_not_reported_as_unreadable(tmp_path, monkeypatch):
+    import _winapi
+
+    touch(tmp_path, "Documents/x.mp3", "Music/y.mp3")
+    link = tmp_path / "Documents/My Music"
+    _winapi.CreateJunction(str(tmp_path / "Music"), str(link))
+    deny(monkeypatch, link)
+    result = scan(tmp_path, make_config(["Documents"]))
+    assert result.unreadable_folders == []
     assert names(result) == ["x"]
 
 

@@ -383,6 +383,56 @@ def test_rescan_reads_config_again(app, stick):
     assert app.scan_status.get() == "2 beats loaded · Not found: Collabs"
 
 
+def deny(monkeypatch, *folders):
+    scandir = os.scandir
+
+    def list_folder(path):
+        if os.fspath(path) in map(str, folders):
+            raise PermissionError(13, "Access is denied", path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", list_folder)
+
+
+@pytest.fixture
+def warnings(monkeypatch):
+    shown = []
+    monkeypatch.setattr(app_module.messagebox, "showwarning", lambda title, text, **_: shown.append(text))
+    return shown
+
+
+def test_unreadable_folders_are_counted_and_can_be_shown(app, stick, monkeypatch, warnings):
+    assert app.unreadable_button.winfo_manager() == ""
+    with monkeypatch.context() as patch:
+        deny(patch, stick / "Beats/was los 140bpm gmin")
+        rescan(app)
+    assert app.scan_status.get() == "2 beats loaded · 1 folder could not be read"
+    assert len(rows(app)) == 2
+    app.unreadable_button.invoke()
+    assert str(stick / "Beats/was los 140bpm gmin") in warnings[0]
+    rescan(app)
+    assert app.scan_status.get() == "3 beats loaded"
+    assert app.unreadable_button.winfo_manager() == ""
+
+
+def test_long_list_of_unreadable_folders_is_shortened(app, stick, monkeypatch, warnings):
+    folders = [stick / f"Beats/locked {number:02}" for number in range(app_module.MOST_FOLDERS_SHOWN + 2)]
+    for folder in folders:
+        folder.mkdir()
+    deny(monkeypatch, *folders)
+    rescan(app)
+    app.unreadable_button.invoke()
+    assert warnings[0].count("locked") == app_module.MOST_FOLDERS_SHOWN
+    assert warnings[0].endswith("and 2 more")
+
+
+def test_no_beats_because_of_an_unreadable_folder_does_not_blame_the_choice(app, stick, monkeypatch):
+    deny(monkeypatch, stick / "Beats")
+    rescan(app)
+    assert "1 folder could not be read" in app.status.get()
+    assert "right folder" not in app.status.get()
+
+
 def test_broken_config_on_rescan_keeps_beats_and_window(app, stick, errors):
     (stick / "config.json").write_text("{", encoding="utf-8")
     app.rescan()
@@ -635,6 +685,28 @@ def test_unplugged_stick_is_explained_and_found_by_rescan(start, tmp_path):
     wait(app, lambda: not app.scanning)
     assert app.scan_status.get() == "1 beat loaded"
     assert app.choose_button.winfo_manager() == ""
+
+
+@pytest.mark.parametrize("next_to_program", [False, True])
+def test_stick_that_disappears_during_the_scan_is_explained(start, tmp_path, monkeypatch, next_to_program):
+    stick = tmp_path / ("program" if next_to_program else "stick")
+    for name in ("a", "b"):
+        add_beat(stick, name, 0)
+    app = start({"search_folders": ["Beats"], "beats_folder": "" if next_to_program else stick.as_posix()})
+    assert app.scan_status.get() == "2 beats loaded"
+    scandir = os.scandir
+
+    def list_folder(path):
+        if os.fspath(path) == str(stick / "Beats/b"):
+            stick.rename(tmp_path / "unplugged")
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", list_folder)
+    rescan(app)
+    assert rows(app) == []
+    assert app.scan_status.get() == "0 beats loaded"
+    assert f"{stick} was not found" in app.status.get() and "Plug in" in app.status.get()
+    assert app.unreadable_button.winfo_manager() == ""
 
 
 def test_folder_without_beats_offers_to_choose_another_one(start, tmp_path):

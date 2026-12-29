@@ -30,6 +30,7 @@ QUEUE_POLL_MS = 10
 PREVIEW_POLL_MS = 100
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
+MOST_FOLDERS_SHOWN = 20  # a longer message would not fit on the screen
 
 HINT_BPM = "Enter the BPM as a number, such as 140."
 ASK_FOLDER = "Where are your beats?\nChoose the folder or USB stick they are on."
@@ -73,6 +74,7 @@ class App:
         self.config: Config | None = None
         self.beats_folder: Path | None = None
         self.folder_problem = ""
+        self.unreadable_folders: list[Path] = []
         self.beats: list[Beat] = []
         self.rows: dict[str, Beat] = {}
         self.order = ("date", True)
@@ -134,6 +136,9 @@ class App:
         header.columnconfigure(0, weight=1)
         ttk.Label(header, text=TITLE, style="Title.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(header, textvariable=self.scan_status, style="Muted.TLabel").grid(row=0, column=1, sticky="e")
+        self.unreadable_button = ttk.Button(header, text="Show folders", command=self.show_unreadable_folders)
+        self.unreadable_button.grid(row=0, column=2, padx=(line // 2, 0))
+        self.unreadable_button.grid_remove()
 
         self._build_fields(line).grid(row=1, column=0, sticky="ew", padx=side, pady=(round(line * 0.7), line))
         self._build_table(line).grid(row=2, column=0, sticky="nsew", padx=side)
@@ -276,6 +281,7 @@ class App:
         for button in (self.rescan_button, self.folder_setting, self.choose_button):
             button.state(["disabled"])
         self.scan_status.set("Looking for beats…")
+        self.unreadable_button.grid_remove()
         try:
             self.marks.load()
         except MarksError as error:
@@ -294,6 +300,8 @@ class App:
         folder = self.root or find_beats_folder(config, self.config_path.parent)
         try:
             result = scan(folder, config) if folder and folder.is_dir() else None
+            if result and not folder.is_dir():
+                result = None  # the stick was pulled out, what was found until then is no longer there
         except OSError as error:
             result = error
         self.scan_results.put((folder, result))
@@ -309,10 +317,14 @@ class App:
             self._show_error(f"The folders could not be searched:\n{result.strerror}")
             return
         self.beats = result.beats if result else []
+        self.unreadable_folders = result.unreadable_folders if result else []
         self.folder_problem = self._describe_problem(result)
         status = self._loaded()
         if result and result.missing_folders:
             status += f" · Not found: {', '.join(result.missing_folders)}"
+        if self.unreadable_folders:
+            status += f" · {self._unreadable()}"
+            self.unreadable_button.grid()
         problem = ""
         try:
             self.marks.carry_over(self.beats)
@@ -324,14 +336,26 @@ class App:
 
     def _describe_problem(self, result: ScanResult | None) -> str:
         if result:
-            return "" if result.beats else f"No beats found in {self.beats_folder}\nIs this the right folder?"
-        wanted = self.root or self.config.beats_folder
+            reason = f"{self._unreadable()}." if self.unreadable_folders else "Is this the right folder?"
+            return "" if result.beats else f"No beats found in {self.beats_folder}\n{reason}"
+        wanted = self.beats_folder or self.config.beats_folder
         if not wanted:
             return ASK_FOLDER
         return f"{wanted} was not found.\nPlug in the USB stick and click Rescan, or choose another folder."
 
     def _loaded(self) -> str:
         return f"{count(len(self.beats), 'beat', 'beats')} loaded"
+
+    def _unreadable(self) -> str:
+        return f"{count(len(self.unreadable_folders), 'folder', 'folders')} could not be read"
+
+    def show_unreadable_folders(self) -> None:
+        lines = [str(folder) for folder in self.unreadable_folders[:MOST_FOLDERS_SHOWN]]
+        others = len(self.unreadable_folders) - len(lines)
+        if others:
+            lines.append(f"and {others} more")
+        messagebox.showwarning(
+            TITLE, "Beats in these folders are missing from the list:\n\n" + "\n".join(lines), parent=self.window)
 
     def choose_folder(self) -> None:
         chosen = filedialog.askdirectory(

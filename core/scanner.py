@@ -1,5 +1,7 @@
 import os
 import re
+import stat
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,18 +28,20 @@ class Beat:
 class ScanResult:
     beats: list[Beat]
     missing_folders: list[str]
+    unreadable_folders: list[Path]
 
 
 def scan(root: Path, config: Config) -> ScanResult:
     beats = []
     missing_folders = []
+    errors: list[OSError] = []
     exclude_folders = [*SYSTEM_FOLDERS, *config.exclude_folders]
     for search_folder in config.search_folders or [""]:
         start = root / search_folder
         if not start.is_dir():
             missing_folders.append(search_folder)
             continue
-        for current, dirnames, filenames in os.walk(start):
+        for current, dirnames, filenames in os.walk(start, onerror=errors.append):
             dirnames[:] = [name for name in dirnames if not is_excluded(name, exclude_folders)]
             folder = Path(current)
             shown_folder = "" if folder == root else folder.relative_to(root).as_posix()
@@ -47,7 +51,18 @@ def scan(root: Path, config: Config) -> ScanResult:
                     bpm, key = parse_beat(path.stem, folder.name)
                     beats.append(Beat(path, path.stem, shown_folder, bpm, key, _modified(path)))
     beats = remove_duplicates(beats, config.extensions)
-    return ScanResult(sorted(beats, key=lambda beat: beat.name.casefold()), missing_folders)
+    unreadable = dict.fromkeys(Path(error.filename) for error in errors if not _is_locked_link(error))
+    return ScanResult(sorted(beats, key=lambda beat: beat.name.casefold()), missing_folders, list(unreadable))
+
+
+def _is_locked_link(error: OSError) -> bool:
+    """Windows keeps links such as Documents\\My Music for old programs and lets nobody list them. No beats are missing there."""
+    if sys.platform != "win32" or not isinstance(error, PermissionError):
+        return False
+    try:
+        return os.lstat(error.filename).st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    except OSError:
+        return False
 
 
 def _modified(path: Path) -> float:
