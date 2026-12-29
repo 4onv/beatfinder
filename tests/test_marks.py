@@ -215,3 +215,11 @@ def test_marks_of_a_beat_with_a_decimal_bpm_keep_their_entry(marks):
     marks.carry_over([beat])
     assert marks.get(beat) == Mark(True, ("sad",))
     assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["x|92|gmin"]
+
+
+def test_marks_of_a_beat_with_an_umlaut_keep_their_entry(marks):
+    beat = make("Märchen 140bpm gmin")
+    store(marks, {"märchen|140|gmin": SAD})
+    marks.carry_over([beat])
+    assert marks.get(beat) == Mark(True, ("sad",))
+    assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["märchen|140|gmin"]

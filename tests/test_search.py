@@ -1,3 +1,4 @@
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,20 @@ def test_every_word_must_match():
 def test_name_search_ignores_apostrophe():
     beats = make_beats("pi'erre type beat 165bpm fmin")
     assert found(beats, "pierre") == ["pi'erre type beat 165bpm fmin"]
+
+
+@pytest.mark.parametrize("name, words", [
+    ("Märchen 140bpm gmin", ["märchen", "marchen", "maerchen", "MÄRCHEN"]),
+    ("Marchen 140bpm", ["märchen"]),
+    ("Maerchen 140bpm", ["märchen"]),
+    ("Schöne Übung 90bpm", ["schone ubung", "schoene uebung", "schöne", "schoneubung"]),
+    ("Café 100bpm", ["cafe", "café"]),
+    ("Straße 90bpm", ["strasse", "straße"]),
+    (unicodedata.normalize("NFD", "Märchen 140bpm"), ["marchen", "maerchen", "märchen"]),
+])
+def test_names_are_found_without_umlauts_and_accents(name, words):
+    for word in words:
+        assert found(make_beats(name, "Gameboy 160bpm bmin"), word) == [name]
 
 
 def test_bpm_range_includes_both_ends():

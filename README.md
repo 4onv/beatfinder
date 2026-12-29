@@ -39,7 +39,7 @@ Fill in one or more fields. Several fields apply together.
 
 | Field | Example | Meaning |
 |---|---|---|
-| Name | `night`, `nightdrive`, `drive night` | A part is enough. Upper/lower case, spaces, symbols and word order do not matter. |
+| Name | `night`, `nightdrive`, `drive night` | A part is enough. Upper/lower case, spaces, symbols, umlauts, accents and word order do not matter: `marchen` and `maerchen` both find `Märchen`. |
 | BPM | `140` | Exactly this BPM, as long as `BPM TO` is empty. Decimals such as `92.5` or `92,5` are accepted, but only the whole number counts. |
 | BPM TO | `130` and `150` | With both fields filled in: everything from 130 to 150, both ends included. Alone: everything up to this BPM. Decimals work as in `BPM`. |
 | Key | `f#min` | Choose from the list. Flat keys are shown as sharps (`bbmin` is `a#min`). |

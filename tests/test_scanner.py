@@ -191,6 +191,11 @@ def test_is_excluded(name, patterns, expected):
     assert is_excluded(name, patterns) is expected
 
 
+def test_excluded_folders_still_tell_umlauts_apart():
+    assert is_excluded("Märchen", ["märchen"])
+    assert not is_excluded("Märchen", ["Marchen"])
+
+
 @pytest.mark.parametrize("stem, expected", [
     ("Destiny_SHORT", True),
     ("Destiny SHORT 2", True),

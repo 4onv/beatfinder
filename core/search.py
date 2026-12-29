@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from core.marks import Marks
 from core.scanner import Beat
-from core.text import normalize
+from core.text import normalize, search_forms
 
 DECIMALS = r"(?:[.,]\d+)?"  # beats are stored without them, so they do not count here either
 BPM_INPUT = re.compile(rf"(\d+){DECIMALS}(?:\s*[-–—]\s*(\d+){DECIMALS})?")
@@ -47,11 +47,11 @@ class Query:
 
 
 def search(beats: list[Beat], query: Query, marks: Marks) -> list[Beat]:
-    words = query.words
+    words = [search_forms(word) for word in query.words]
     return [beat for beat in beats if _matches(beat, words, query, marks)]
 
 
-def _matches(beat: Beat, words: list[str], query: Query, marks: Marks) -> bool:
+def _matches(beat: Beat, words: list[tuple[str, str]], query: Query, marks: Marks) -> bool:
     if query.bpm and (beat.bpm is None or not query.bpm[0] <= beat.bpm <= query.bpm[1]):
         return False
     if query.key and beat.key != query.key:
@@ -62,5 +62,5 @@ def _matches(beat: Beat, words: list[str], query: Query, marks: Marks) -> bool:
         return False
     if query.tag and query.tag.casefold() not in (tag.casefold() for tag in marks.get(beat).tags):
         return False
-    name = normalize(beat.name)
-    return all(word in name for word in words)
+    plain, spelled_out = search_forms(beat.name)
+    return all(word in plain or long_word in spelled_out for word, long_word in words)
