@@ -819,6 +819,19 @@ def test_t_and_right_click_open_the_tag_menu(app, monkeypatch):
     assert shown == ["Gameboy 160bpm bmin", "Gameboy 160bpm bmin", "was geht 140bpm gmin"]
 
 
+def test_letter_shortcuts_do_nothing_with_ctrl_or_alt(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(app, "_popup", lambda beat, x, y: shown.append(beat.name))
+    press(app, "<Home>")
+    app.toggle_favourite()
+    before = app.marks.path.read_bytes()
+    for modifier in ("Control", "Alt", "Control-Alt"):
+        for key in "fFtTrR":  # upper case is what Caps Lock sends
+            press(app, f"<{modifier}-{key}>")
+            assert app.marks.path.read_bytes() == before and stars(app) == ["★", "☆", "☆"], (modifier, key)
+            assert shown == [] and app.preview.played == [], (modifier, key)
+
+
 @pytest.mark.parametrize("size", ["default", "smallest"])
 def test_all_columns_fit_into_the_window(app, size):
     if size == "smallest":

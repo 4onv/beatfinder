@@ -228,6 +228,10 @@ class App:
             self.tree.bind(f"<{key}>", lambda _: self.toggle_favourite())
         for key in "tT":
             self.tree.bind(f"<{key}>", self._on_tag_key)
+        # Tk also runs <f> for Ctrl+F, unless there is a more specific binding.
+        for key in "rRfFtT":
+            for modifier in ("Control", "Alt"):
+                self.tree.bind(f"<{modifier}-{key}>", lambda _: None)
         self.tree.bind("<Button-3>", self._on_right_click)
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
