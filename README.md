@@ -71,7 +71,7 @@ The bar at the bottom shows how far the beat has played. Click it to jump to a p
 
 - Folders from `exclude_folders`
 - YouTube Shorts, which are files with `SHORT` in capital letters (`Destiny_SHORT.mp3`)
-- Duplicate file names: if a beat exists as mp3 and wav, only the mp3 is listed. The same name in two folders is also listed only once.
+- Duplicate file names: each name is listed only once, with its newest file, no matter which folder it is in. If a beat exists as mp3 and wav, the mp3 is listed, unless it is more than 10 minutes older than the wav.
 
 ## Settings in `config.json`
 
@@ -82,7 +82,7 @@ You do not have to change anything here. Beatfinder creates the file on the firs
 | `beats_folder`, `beats_drive` | empty | Where your beats are. The `Beat folder…` button sets both. If you change `beats_folder` by hand, set `beats_drive` to `""` and write the path with `/`, such as `D:/Music`. |
 | `search_folders` | `[]` | Search only these folders inside the beat folder, such as `["Beats", "Collabs"]`. Empty means everything. |
 | `exclude_folders` | `Backup`, `Samples`, `Stem*`, `Vocal Stems`, `Recorded` | Subfolders to skip, no matter how deep. Case, spaces and symbols do not matter: `FL25 Beats` matches `FL 25 Beats`, but not `FL 25.2 Beats`. With `*` at the end, the beginning counts: `Stem*` also matches `!STEMS OLD`. |
-| `extensions` | `mp3`, `wav`, `flac`, `ogg` | File types. For duplicate names, the first one in the list wins. |
+| `extensions` | `mp3`, `wav`, `flac`, `ogg` | File types. If files with the same name were changed at most 10 minutes apart, the first type in the list wins. Otherwise the newest file wins. |
 
 If `Beatfinder.exe` lies right next to one of the `search_folders`, it searches there without asking.
 

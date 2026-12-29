@@ -1,6 +1,6 @@
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from core.config import Config
@@ -8,6 +8,7 @@ from core.parser import parse_beat
 from core.text import normalize
 
 SYSTEM_FOLDERS = ["$RECYCLE.BIN", "System Volume Information"]
+SAME_EXPORT = 10 * 60  # seconds, FL Studio can write the mp3 and wav of one export a little apart
 SHORT = re.compile(r"(?<![A-Za-z])SHORT(?![A-Za-z])")
 
 
@@ -44,8 +45,8 @@ def scan(root: Path, config: Config) -> ScanResult:
                 path = folder / filename
                 if path.suffix[1:].lower() in config.extensions and not is_short(path.stem):
                     bpm, key = parse_beat(path.stem, folder.name)
-                    beats.append(Beat(path, path.stem, shown_folder, bpm, key))
-    beats = [replace(beat, modified=_modified(beat.path)) for beat in remove_duplicates(beats, config.extensions)]
+                    beats.append(Beat(path, path.stem, shown_folder, bpm, key, _modified(path)))
+    beats = remove_duplicates(beats, config.extensions)
     return ScanResult(sorted(beats, key=lambda beat: beat.name.casefold()), missing_folders)
 
 
@@ -72,10 +73,14 @@ def is_short(stem: str) -> bool:
 
 
 def remove_duplicates(beats: list[Beat], extensions: list[str]) -> list[Beat]:
-    def rank(beat: Beat) -> tuple[int, str]:
-        return extensions.index(beat.path.suffix[1:].lower()), str(beat.path).casefold()
+    def rank(beat: Beat) -> tuple[int, float, str]:
+        return extensions.index(beat.path.suffix[1:].lower()), -beat.modified, str(beat.path).casefold()
 
-    unique: dict[str, Beat] = {}
-    for beat in sorted(beats, key=rank):
-        unique.setdefault(beat.name.casefold(), beat)
-    return list(unique.values())
+    same_name: dict[str, list[Beat]] = {}
+    for beat in beats:
+        same_name.setdefault(beat.name.casefold(), []).append(beat)
+    unique = []
+    for found in same_name.values():
+        newest = max(beat.modified for beat in found)
+        unique.append(min((beat for beat in found if newest - beat.modified <= SAME_EXPORT), key=rank))
+    return unique

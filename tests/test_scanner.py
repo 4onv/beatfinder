@@ -5,6 +5,10 @@ import pytest
 from core.config import Config
 from core.scanner import Beat, is_excluded, is_short, scan
 
+NOW = 1798455600
+MINUTE = 60
+DAY = 24 * 60 * MINUTE
+
 
 def make_config(folders=("Beats",), exclude=(), extensions=("mp3", "wav", "flac", "ogg")):
     return Config(search_folders=list(folders), exclude_folders=list(exclude), extensions=list(extensions))
@@ -15,6 +19,16 @@ def touch(root, *paths):
         file = root / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.touch()
+
+
+def touch_at(root, modified, *paths):
+    touch(root, *paths)
+    for path in paths:
+        os.utime(root / path, (modified, modified))
+
+
+def listed(root, **config):
+    return [beat.path.relative_to(root).as_posix() for beat in scan(root, make_config(**config)).beats]
 
 
 def names(result):
@@ -119,7 +133,33 @@ def test_first_configured_format_wins(tmp_path, extensions, winner):
     assert [beat.path.suffix for beat in scan(tmp_path, make_config(extensions=extensions)).beats] == [winner]
 
 
-def test_same_name_in_two_folders_is_listed_once(tmp_path):
-    touch(tmp_path, "Beats/b/x.mp3", "Beats/a/x.mp3", "Beats/b/x_2.mp3")
-    beats = scan(tmp_path, make_config()).beats
-    assert [(beat.name, beat.folder) for beat in beats] == [("x", "Beats/a"), ("x_2", "Beats/b")]
+def test_same_name_and_date_in_two_folders_lists_the_first_path(tmp_path):
+    touch_at(tmp_path, NOW, "Beats/b/x.mp3", "Beats/a/x.mp3", "Beats/b/x_2.mp3")
+    assert listed(tmp_path) == ["Beats/a/x.mp3", "Beats/b/x_2.mp3"]
+
+
+@pytest.mark.parametrize("age", [30 * DAY, 5 * MINUTE])
+def test_same_name_in_two_folders_lists_the_newest(tmp_path, age):
+    touch_at(tmp_path, NOW - age, "Beats/x 140bpm gmin/x 140bpm gmin.mp3")
+    touch_at(tmp_path, NOW, "Collabs/x 140bpm gmin.mp3")
+    beats = scan(tmp_path, make_config(["Beats", "Collabs"])).beats
+    assert [(beat.folder, beat.modified) for beat in beats] == [("Collabs", NOW)]
+
+
+@pytest.mark.parametrize("mp3_age, winner", [
+    (30 * DAY, "wav"),
+    (11 * MINUTE, "wav"),
+    (10 * MINUTE, "mp3"),
+    (-10 * MINUTE, "mp3"),
+])
+def test_mp3_wins_over_wav_unless_it_is_clearly_older(tmp_path, mp3_age, winner):
+    touch_at(tmp_path, NOW - mp3_age, "Beats/y 140bpm gmin.mp3")
+    touch_at(tmp_path, NOW, "Beats/y 140bpm gmin.wav")
+    assert listed(tmp_path) == [f"Beats/y 140bpm gmin.{winner}"]
+
+
+def test_new_export_as_mp3_and_wav_wins_over_an_old_mp3(tmp_path):
+    touch_at(tmp_path, NOW - 30 * DAY, "Beats/x.mp3")
+    touch_at(tmp_path, NOW - MINUTE, "Collabs/x.mp3")
+    touch_at(tmp_path, NOW, "Collabs/x.wav")
+    assert listed(tmp_path, folders=["Beats", "Collabs"]) == ["Collabs/x.mp3"]
