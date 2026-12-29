@@ -442,6 +442,53 @@ def test_broken_config_on_rescan_keeps_beats_and_window(app, stick, errors):
     assert rows(app) == ["Gameboy 160bpm bmin"]
 
 
+def scan_buttons_work(app):
+    return not any(button.instate(["disabled"]) for button in (app.rescan_button, app.folder_setting, app.choose_button))
+
+
+def test_search_folder_outside_the_beat_folder_is_explained_and_can_be_corrected(app, stick, errors, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside").as_posix()
+    config = stick / "config.json"
+    config.write_text(json.dumps({"search_folders": ["Beats", outside]}), encoding="utf-8")
+    rescan(app)
+    assert len(errors) == 1
+    assert f'"{outside}" in search_folders is not inside the beat folder.' in errors[0]
+    assert app.scan_status.get() == "3 beats loaded · Scan failed"
+    assert len(rows(app)) == 3
+    assert scan_buttons_work(app)
+
+    add_beat(stick, "new 150bpm", 0)
+    config.write_text('{"search_folders": ["Beats"]}', encoding="utf-8")
+    app.rescan_button.invoke()
+    wait(app, lambda: not app.scanning)
+    assert app.scan_status.get() == "4 beats loaded"
+    assert len(errors) == 1
+
+
+@pytest.mark.parametrize("step", ["find_beats_folder", "scan"])
+@pytest.mark.parametrize("error, shown", [
+    (RuntimeError("something broke"), "RuntimeError: something broke"),
+    (PermissionError(13, "Access is denied"), "Access is denied"),
+    (OSError("no error number"), "no error number"),
+])
+def test_unexpected_error_during_the_scan_keeps_beats_and_buttons(start, stick, errors, monkeypatch, step, error, shown):
+    app = start({"beats_folder": stick.as_posix()})
+
+    def fail(*_):
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(app_module, step, fail)
+        rescan(app)
+    assert errors == [f"The folders could not be searched:\n{shown}"]
+    assert app.scan_status.get() == "3 beats loaded · Scan failed"
+    assert len(rows(app)) == 3
+    assert scan_buttons_work(app)
+    app.rescan_button.invoke()
+    wait(app, lambda: not app.scanning)
+    assert app.scan_status.get() == "3 beats loaded"
+
+
 def test_vanished_file_is_reported_instead_of_opened(app, stick, errors, opened):
     find(app, "gameboy")
     (stick / "Beats/Gameboy 160bpm bmin/Gameboy 160bpm bmin.mp3").unlink()

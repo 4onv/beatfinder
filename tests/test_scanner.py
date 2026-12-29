@@ -4,7 +4,7 @@ import sys
 import pytest
 
 from core.config import Config
-from core.scanner import Beat, is_excluded, is_short, scan
+from core.scanner import Beat, ScanError, is_excluded, is_short, scan
 
 NOW = 1798455600
 MINUTE = 60
@@ -80,6 +80,19 @@ def test_missing_search_folder_is_reported(tmp_path):
     result = scan(tmp_path, make_config(["Beats", "Collabs"]))
     assert result.missing_folders == ["Collabs"]
     assert names(result) == ["x"]
+
+
+def test_search_folder_outside_the_beat_folder_is_an_error(tmp_path):
+    touch(tmp_path, "stick/Beats/x.mp3", "other/y.mp3")
+    outside = (tmp_path / "other").as_posix()
+    with pytest.raises(ScanError) as error:
+        scan(tmp_path / "stick", make_config(["Beats", outside]))
+    assert str(error.value) == f'"{outside}" in search_folders is not inside the beat folder.'
+
+
+def test_full_path_inside_the_beat_folder_is_searched(tmp_path):
+    touch(tmp_path, "Beats/x.mp3")
+    assert listed(tmp_path, folders=[(tmp_path / "Beats").as_posix()]) == ["Beats/x.mp3"]
 
 
 def before_listing(monkeypatch, folder, action):

@@ -17,7 +17,7 @@ from core.location import drive_id, find_beats_folder
 from core.marks import Marks, MarksError
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
-from core.scanner import Beat, ScanResult, scan
+from core.scanner import Beat, ScanError, ScanResult, scan
 from core.search import Query, parse_bpm_range, search
 from core.single import claim, show_window
 from core.theme import (
@@ -53,6 +53,14 @@ def count(number: int, singular: str, plural: str) -> str:
     return f"{number} {singular if number == 1 else plural}"
 
 
+def describe_error(error: Exception) -> str:
+    if isinstance(error, ScanError):
+        return str(error)
+    if isinstance(error, OSError):
+        return error.strerror or str(error)
+    return f"{type(error).__name__}: {error}"
+
+
 def format_date(modified: float) -> str:
     try:
         return date.fromtimestamp(modified).isoformat() if modified else ""
@@ -84,7 +92,7 @@ class App:
         self.scanning = False
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
-        self.scan_results: queue.Queue[tuple[Path | None, ScanResult | OSError | None]] = queue.Queue()
+        self.scan_results: queue.Queue[tuple[Path | None, ScanResult | Exception | None]] = queue.Queue()
 
         self.name = tk.StringVar(window)
         self.bpm = tk.StringVar(window)
@@ -297,12 +305,13 @@ class App:
         self.window.after(QUEUE_POLL_MS, self._collect_scan)
 
     def _scan(self, config: Config) -> None:
-        folder = self.root or find_beats_folder(config, self.config_path.parent)
+        folder = self.root
         try:
+            folder = folder or find_beats_folder(config, self.config_path.parent)
             result = scan(folder, config) if folder and folder.is_dir() else None
             if result and not folder.is_dir():
                 result = None  # the stick was pulled out, what was found until then is no longer there
-        except OSError as error:
+        except Exception as error:  # without a result the window would wait forever
             result = error
         self.scan_results.put((folder, result))
 
@@ -312,9 +321,9 @@ class App:
         except queue.Empty:
             self.window.after(QUEUE_POLL_MS, self._collect_scan)
             return
-        if isinstance(result, OSError):
+        if isinstance(result, Exception):
             self._finish_scan(f"{self._loaded()} · Scan failed")
-            self._show_error(f"The folders could not be searched:\n{result.strerror}")
+            self._show_error(f"The folders could not be searched:\n{describe_error(result)}")
             return
         self.beats = result.beats if result else []
         self.unreadable_folders = result.unreadable_folders if result else []

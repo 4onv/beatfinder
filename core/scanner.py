@@ -14,6 +14,10 @@ SAME_EXPORT = 10 * 60  # seconds, FL Studio can write the mp3 and wav of one exp
 SHORT = re.compile(r"(?<![A-Za-z])SHORT([ _]?[0-9]{1,2})?$")  # at the end, up to two digits are a version and not a BPM
 
 
+class ScanError(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Beat:
     path: Path
@@ -41,6 +45,8 @@ def scan(root: Path, config: Config) -> ScanResult:
         if not start.is_dir():
             missing_folders.append(search_folder)
             continue
+        if not start.is_relative_to(root):
+            raise ScanError(f'"{search_folder}" in search_folders is not inside the beat folder.')
         for current, dirnames, filenames in os.walk(start, onerror=errors.append):
             dirnames[:] = [name for name in dirnames if not is_excluded(name, exclude_folders)]
             folder = Path(current)
