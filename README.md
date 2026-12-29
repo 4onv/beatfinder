@@ -16,6 +16,8 @@ Beatfinder remembers the drive itself, not its letter. It finds your stick again
 
 To choose another folder later, click `Beat folder…` at the bottom right.
 
+Beatfinder only runs once at a time. If you start it again, the open window comes to the front.
+
 ## Browsing
 
 Without a search, Beatfinder shows all beats, the last changed one first. Click `NAME`, `BPM`, `KEY`, `FOLDER` or `DATE` to sort, click again to reverse the order.

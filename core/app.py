@@ -19,6 +19,7 @@ from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanResult, scan
 from core.search import Query, parse_bpm_range, search
+from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
 )
@@ -686,6 +687,9 @@ class App:
 
 def run(root: Path | None, config_path: Path) -> None:
     if sys.platform == "win32":
+        if not claim(TITLE):
+            show_window(TITLE)
+            return
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
         # Otherwise the taskbar shows the Python icon when Beatfinder runs without the .exe.
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(TITLE)
