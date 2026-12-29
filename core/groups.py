@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from core.parser import KEYS, beat_title
+from core.parser import KEYS, OLD_SPELLINGS, SPELLINGS, Spellings, beat_title, parse_beat
 from core.scanner import Beat
 
 
@@ -11,9 +11,18 @@ class Group:
 
 
 def group_key(beat: Beat) -> str:
-    if beat.bpm is None and beat.key is None:
-        return beat.name.casefold()
-    return f"{beat_title(beat.name)}|{beat.bpm or ''}|{beat.key or ''}"
+    return _group_key(beat.name, beat.bpm, beat.key, SPELLINGS)
+
+
+def old_group_key(beat: Beat) -> str:
+    """The key this beat had before Beatfinder understood more spellings of the BPM."""
+    return _group_key(beat.name, *parse_beat(beat.name, beat.path.parent.name, OLD_SPELLINGS), OLD_SPELLINGS)
+
+
+def _group_key(name: str, bpm: int | None, key: str | None, spellings: Spellings) -> str:
+    if bpm is None and key is None:
+        return name.casefold()
+    return f"{beat_title(name, spellings)}|{bpm or ''}|{key or ''}"
 
 
 def group_beats(beats: list[Beat]) -> list[Group]:

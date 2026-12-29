@@ -26,6 +26,10 @@ def shown(groups):
     ("raf x galactico 80", "rafxgalactico80"),
     ("night in a major city 140bpm fmin", "nightinamajorcity"),
     ("orchestral try fm 123bpm", "orchestraltry"),
+    ("x bpm140 gmin", "x"),
+    ("x BPM 140 gmin_2", "x"),
+    ("x 140-bpm gm", "x"),
+    ("x 140_bpm gmin", "x"),
     ("140bpm gmin", "140bpmgmin"),
     ("140bpm gmin_2", "140bpmgmin"),
 ])
@@ -41,6 +45,11 @@ def test_newest_version_leads_the_group():
 def test_versions_are_found_across_folders_and_by_folder_name():
     beats = [make("x 90bpm emin", 2), make("x_2", 1, "Collabs/x 90bpm emin")]
     assert shown(group_beats(beats)) == [("x 90bpm emin", ["x_2"])]
+
+
+def test_every_bpm_spelling_belongs_to_the_same_group():
+    stems = ["x bpm140 gmin", "x bpm140 gmin_2", "x BPM 140 gm", "x 140-bpm gmin", "x 140_bpm gmin", "x 140bpm gmin"]
+    assert {group_key(make(stem)) for stem in stems} == {"x|140|gmin"}
 
 
 @pytest.mark.parametrize("first, second", [

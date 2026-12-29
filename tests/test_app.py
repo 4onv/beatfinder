@@ -774,6 +774,24 @@ def test_stars_survive_a_restart(app, tk_root, stick):
     again.close()
 
 
+def test_scan_keeps_marks_of_beats_whose_bpm_was_not_recognized_before(app, stick, errors):
+    add_beat(stick, "x bpm140 gmin", -1)
+    (stick / "marks.json").write_text('{"xbpm140||gmin": {"favourite": true, "tags": ["sad"]}}', encoding="utf-8")
+    rescan(app)
+    assert rows(app)[0] == "x bpm140 gmin"
+    assert stars(app) == ["★", "☆", "☆", "☆"]
+    assert app.marks.tags() == ["sad"] and errors == []
+
+
+def test_unsaved_carry_over_is_reported_and_beats_still_load(app, stick, errors, monkeypatch):
+    add_beat(stick, "x bpm140 gmin", -1)
+    (stick / "marks.json").write_text('{"xbpm140||gmin": {"favourite": true}}', encoding="utf-8")
+    monkeypatch.setattr("core.marks.os.replace", lambda *_: (_ for _ in ()).throw(PermissionError("locked")))
+    rescan(app)
+    assert len(errors) == 1 and "cannot be saved" in errors[0]
+    assert stars(app) == ["★", "☆", "☆", "☆"]
+
+
 def test_broken_marks_are_reported_and_beats_still_load(app, stick, errors):
     (stick / "marks.json").write_text("{", encoding="utf-8")
     rescan(app)

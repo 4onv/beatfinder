@@ -1,9 +1,9 @@
 import json
 import os
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from core.groups import group_key
+from core.groups import group_key, old_group_key
 from core.scanner import Beat
 
 WRONG_FORMAT = "marks.json is not in the expected format."
@@ -17,6 +17,8 @@ class MarksError(Exception):
 class Mark:
     favourite: bool = False
     tags: tuple[str, ...] = ()
+    # False for entries from before the newer BPM spellings, which can still belong to a beat with another key now.
+    up_to_date: bool = field(default=False, compare=False)
 
 
 class Marks:
@@ -34,6 +36,29 @@ class Marks:
             self._problem = str(error)
             raise
         self._problem = ""
+
+    def carry_over(self, beats: list[Beat]) -> None:
+        """Moves marks to the new key of beats whose BPM was not recognized when they were marked."""
+        if self._problem:
+            return
+        marks = dict(self._marks)
+        moved = set()
+        for beat in beats:
+            old, new = old_group_key(beat), group_key(beat)
+            mark = self._marks.get(old)
+            if mark and not mark.up_to_date and old != new:
+                marks[new] = _merge(marks.get(new, Mark()), mark)
+                moved.add(old)
+        if not moved:
+            return
+        in_use = {group_key(beat) for beat in beats}
+        for old in moved:
+            if old in in_use:
+                marks[old] = replace(marks[old], up_to_date=True)
+            else:
+                del marks[old]
+        self._marks = marks  # even if saving fails, the marks are shown and the next scan tries again
+        _write(self.path, marks)
 
     def get(self, beat: Beat) -> Mark:
         return self._marks.get(group_key(beat), Mark())
@@ -66,11 +91,16 @@ class Marks:
     def _save(self, beat: Beat, mark: Mark) -> None:
         if self._problem:
             raise MarksError(self._problem)  # saving would destroy what is still in the file
-        marks = {**self._marks, group_key(beat): mark}
+        marks = {**self._marks, group_key(beat): replace(mark, up_to_date=True)}
         if mark == Mark():
             del marks[group_key(beat)]
         _write(self.path, marks)
         self._marks = marks
+
+
+def _merge(mark: Mark, other: Mark) -> Mark:
+    tags = {tag.casefold(): tag for tag in (*other.tags, *mark.tags)}
+    return Mark(mark.favourite or other.favourite, tuple(tags[tag] for tag in sorted(tags)), up_to_date=True)
 
 
 def _read(path: Path) -> dict[str, Mark]:
@@ -93,9 +123,12 @@ def _parse(entry: object) -> Mark:
     if not isinstance(entry, dict):
         raise MarksError(WRONG_FORMAT)
     favourite, tags = entry.get("favourite", False), entry.get("tags", [])
-    if not isinstance(favourite, bool) or not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+    up_to_date = entry.get("up_to_date", False)
+    if not isinstance(favourite, bool) or not isinstance(up_to_date, bool):
         raise MarksError(WRONG_FORMAT)
-    return Mark(favourite, tuple(tags))
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise MarksError(WRONG_FORMAT)
+    return Mark(favourite, tuple(tags), up_to_date)
 
 
 def _write(path: Path, marks: dict[str, Mark]) -> None:

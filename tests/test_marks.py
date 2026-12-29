@@ -89,3 +89,86 @@ def test_adding_a_tag_twice_keeps_it(marks):
     marks.add_tag(BEAT, " SAD ")
     marks.add_tag(BEAT, " ")
     assert marks.get(BEAT).tags == ("sad",)
+
+
+SAD = {"favourite": True, "tags": ["sad"]}
+
+
+def store(marks, entries):
+    marks.path.write_text(json.dumps(entries), encoding="utf-8")
+    marks.load()
+
+
+@pytest.mark.parametrize("old_entry, beat", [
+    ("xbpm140||gmin", make("x BPM 140 gmin")),
+    ("xbpm140||gmin", make("x bpm140 gmin")),
+    ("x140bpm||gmin", make("x 140-bpm gmin")),
+    ("x140bpm||gmin", make("x 140_bpm gmin")),
+    ("x||gmin", make("x gmin bpm140")),
+    ("x bpm140 gm", make("x bpm140 gm")),
+    ("x_2", make("x_2", folder="x bpm140 gmin")),
+])
+def test_marks_from_before_a_bpm_spelling_was_known_are_kept(marks, old_entry, beat):
+    store(marks, {old_entry: SAD})
+    marks.carry_over([beat])
+    assert marks.get(beat) == reload(marks).get(beat) == Mark(True, ("sad",))
+    assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["x|140|gmin"]
+
+
+def test_carried_over_marks_are_added_to_the_ones_already_there(marks):
+    store(marks, {"xbpm140||gmin": SAD, "x|140|gmin": {"favourite": False, "tags": ["Sad", "dark"]}})
+    marks.carry_over([make("x bpm140 gmin"), make("x bpm140 gmin_2"), make("x 140bpm gmin")])
+    assert marks.get(make("x 140bpm gmin")) == Mark(True, ("dark", "Sad"))
+
+
+def test_an_entry_shared_by_several_beats_is_kept_for_all_of_them(marks):
+    beats = [make("x gmin"), make("x gmin bpm140"), make("x gmin bpm150")]
+    store(marks, {"x||gmin": SAD})
+    marks.carry_over(beats)
+    assert [reload(marks).get(beat) for beat in beats] == [Mark(True, ("sad",))] * 3
+
+
+def test_removed_marks_do_not_come_back_with_the_next_scan(marks):
+    plain, spelled = beats = [make("x gmin"), make("x gmin bpm140")]
+    store(marks, {"x||gmin": {"favourite": True}})
+    marks.carry_over(beats)
+    marks.toggle_favourite(spelled)
+    again = reload(marks)
+    again.carry_over(beats)
+    assert again.get(plain).favourite is True and again.get(spelled) == Mark()
+
+
+def test_new_marks_are_never_carried_over(marks):
+    plain, spelled = beats = [make("x gmin"), make("x gmin bpm140")]
+    marks.toggle_favourite(plain)
+    again = reload(marks)
+    again.carry_over(beats)
+    assert again.get(plain).favourite is True and again.get(spelled) == Mark()
+
+
+def test_marks_wait_for_beats_that_are_not_there(marks):
+    entries = {"xbpm140||gmin": SAD, "x|90|emin": SAD}
+    store(marks, entries)
+    marks.carry_over([BEAT])
+    assert json.loads(marks.path.read_text(encoding="utf-8")) == entries
+    marks.toggle_favourite(BEAT)
+    again = reload(marks)
+    again.carry_over([make("x bpm140 gmin")])
+    assert again.get(make("x bpm140 gmin")) == Mark(True, ("sad",))
+
+
+def test_carried_over_marks_are_shown_even_if_they_cannot_be_saved(marks, monkeypatch):
+    store(marks, {"xbpm140||gmin": SAD})
+    monkeypatch.setattr("core.marks.os.replace", lambda *_: (_ for _ in ()).throw(PermissionError("locked")))
+    with pytest.raises(MarksError, match="cannot be saved"):
+        marks.carry_over([make("x bpm140 gmin")])
+    assert marks.get(make("x bpm140 gmin")) == Mark(True, ("sad",))
+    assert "xbpm140||gmin" in marks.path.read_text(encoding="utf-8")
+
+
+def test_broken_file_is_not_touched_by_carrying_over(marks):
+    marks.path.write_text("{", encoding="utf-8")
+    with pytest.raises(MarksError):
+        marks.load()
+    marks.carry_over([make("x bpm140 gmin")])
+    assert marks.path.read_text(encoding="utf-8") == "{"

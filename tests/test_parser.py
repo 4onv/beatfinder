@@ -36,6 +36,26 @@ from core.parser import KEYS, parse_beat, parse_name
     ("part i em 140bpm", (140, "emin")),
     ("x am 140bpm", (140, "amin")),
     ("dream 140bpm", (140, None)),
+    ("x 140bpm gmin", (140, "gmin")),
+    ("x 140 bpm gmin", (140, "gmin")),
+    ("x BPM 140 gmin", (140, "gmin")),
+    ("x bpm140 gmin", (140, "gmin")),
+    ("x 140-bpm gmin", (140, "gmin")),
+    ("x 140_bpm gmin", (140, "gmin")),
+    ("x bpm140 gm", (140, "gmin")),
+    ("x BPM 140 gm", (140, "gmin")),
+    ("x 140-BPM gm", (140, "gmin")),
+    ("x 140_bpm gm", (140, "gmin")),
+    ("x gm bpm140", (140, "gmin")),
+    ("x gm BPM 92.5", (92, "gmin")),
+    ("x gm 140_bpm", (140, "gmin")),
+    ("here i am bpm140", (140, None)),
+    ("x 140bpm 808", (140, None)),
+    ("x 140bpm 808 gm", (140, None)),
+    ("x 140-bpm 808", (140, None)),
+    ("Track 12 - BPM 140 gm", (140, "gmin")),
+    ("x bpm 1400", (None, None)),
+    ("x 140 gmin", (None, "gmin")),
 ])
 def test_parse_name(stem, expected):
     assert parse_name(stem) == expected
@@ -47,6 +67,8 @@ def test_parse_name(stem, expected):
     ("Clap 7", "pi'erre type beat 165bpm fmin", (None, None)),
     ("ja mann 102bpm emin_2", "ja mann 102bpm cmin", (102, "emin")),
     ("Clap 7", "165bpm fmin", (None, None)),
+    ("x_2", "x bpm140 gm", (140, "gmin")),
+    ("x_2", "x 140_bpm gmin", (140, "gmin")),
 ])
 def test_parse_beat(stem, folder, expected):
     assert parse_beat(stem, folder) == expected

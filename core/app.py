@@ -313,7 +313,14 @@ class App:
         status = self._loaded()
         if result and result.missing_folders:
             status += f" · Not found: {', '.join(result.missing_folders)}"
+        problem = ""
+        try:
+            self.marks.carry_over(self.beats)
+        except MarksError as error:
+            problem = str(error)
         self._finish_scan(status)
+        if problem:
+            self._show_error(problem)
 
     def _describe_problem(self, result: ScanResult | None) -> str:
         if result:
