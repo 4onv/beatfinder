@@ -67,6 +67,7 @@ class Theme:
         self._fields()
         self._buttons("TButton", BACKGROUND)
         self._buttons("Player.TButton", PANEL)
+        self._buttons("Toggle.TCheckbutton", BACKGROUND, ("selected", self._rounded(BACKGROUND, SELECTED, ACCENT)))
         self._play_button()
         self._table()
         self._scrollbar()
@@ -162,10 +163,10 @@ class Theme:
         ):
             self.root.option_add(f"*TCombobox*Listbox.{option}", value)
 
-    def _buttons(self, name: str, background: str) -> None:
+    def _buttons(self, name: str, background: str, *states: tuple[str, tk.PhotoImage]) -> None:
         element = f"{name}.shape"
         self.style.element_create(
-            element, "image", self._rounded(background, FIELD, BORDER),
+            element, "image", self._rounded(background, FIELD, BORDER), *states,
             ("disabled", self._rounded(background, background, FIELD)),
             ("pressed", self._rounded(background, SELECTED, ACCENT)),
             ("focus", self._rounded(background, FIELD, ACCENT)),

@@ -1,5 +1,6 @@
 import ctypes
 import queue
+import random
 import sys
 import threading
 import tkinter as tk
@@ -69,6 +70,7 @@ class App:
         self.name = tk.StringVar(window)
         self.bpm = tk.StringVar(window)
         self.key = tk.StringVar(window)
+        self.incomplete = tk.BooleanVar(window)
         self.volume = tk.DoubleVar(window, START_VOLUME)
         self.status = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
@@ -80,7 +82,7 @@ class App:
 
         self._build()
         self.preview.set_volume(START_VOLUME)
-        for variable in (self.name, self.bpm, self.key):
+        for variable in (self.name, self.bpm, self.key, self.incomplete):
             variable.trace_add("write", self._schedule_search)
         window.protocol("WM_DELETE_WINDOW", self.close)
         self.name_entry.focus_set()
@@ -141,7 +143,17 @@ class App:
             fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font,
         ).grid(row=1, column=2, sticky="ns", padx=(gap, 0))
         ttk.Button(fields, text="Clear", command=self.clear).grid(row=1, column=3, sticky="ns", padx=(gap, 0))
+        self._build_filters(fields, gap).grid(row=2, column=0, columnspan=4, sticky="ew", pady=(gap, 0))
         return fields
+
+    def _build_filters(self, fields: ttk.Frame, gap: int) -> ttk.Frame:
+        filters = ttk.Frame(fields)
+        filters.columnconfigure(1, weight=1)
+        ttk.Checkbutton(filters, text="No BPM/key", variable=self.incomplete, style="Toggle.TCheckbutton").grid(
+            row=0, column=0)
+        self.random_button = ttk.Button(filters, text="Random beat", command=self.play_random)
+        self.random_button.grid(row=0, column=1, sticky="e")
+        return filters
 
     def _build_table(self, line: int) -> ttk.Frame:
         table = ttk.Frame(self.window)
@@ -181,6 +193,8 @@ class App:
         self.tree.bind("<FocusIn>", lambda _: self.window.after_idle(self._select_first))
         self.tree.bind("<space>", self._on_space)
         self.tree.bind("<Return>", self._on_return)
+        for key in "rR":
+            self.tree.bind(f"<{key}>", lambda _: self.play_random())
         self.tree.bind("<Button-1>", self._on_click)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
@@ -307,7 +321,7 @@ class App:
             self._show_beats([], self.folder_problem)
             return
         try:
-            query = Query(self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None)
+            query = Query(self.name.get(), parse_bpm_input(self.bpm.get()), self.key.get() or None, self.incomplete.get())
         except ValueError:
             self._show_beats([], HINT_BPM)
             return
@@ -447,6 +461,7 @@ class App:
     def clear(self) -> None:
         for variable in (self.name, self.bpm, self.key):
             variable.set("")
+        self.incomplete.set(False)
         self.name_entry.focus_set()
 
     def play(self) -> None:
@@ -461,6 +476,13 @@ class App:
             self.playing = None
             self._show_error(str(error))
         self._update_player()
+
+    def play_random(self) -> None:
+        rows = self.tree.get_children()
+        others = [row for row in rows if row not in self.tree.selection()]
+        if rows:
+            self._select(random.choice(others or rows))
+            self.play()
 
     def stop(self) -> None:
         self.preview.stop()

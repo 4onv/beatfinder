@@ -545,3 +545,42 @@ def test_choosing_a_folder_with_a_broken_config_shows_the_error(app, stick, erro
     app.choose_folder()
     assert "line 1" in errors[0]
     assert app.scan_status.get() == "3 beats loaded"
+
+
+def test_filter_for_missing_details(app, stick):
+    add_beat(stick, "Euro Million", 0)
+    add_beat(stick, "helldiver 175bpm unknown key", 1)
+    rescan(app)
+    app.incomplete.set(True)
+    settle(app)
+    assert rows(app) == ["Euro Million", "helldiver 175bpm unknown key"]
+    assert app.status.get() == "2 matches"
+    app.clear()
+    settle(app)
+    assert len(rows(app)) == 5
+
+
+def test_random_beat_comes_from_the_results_and_is_never_the_same_twice(app):
+    find(app, "was")
+    for _ in range(6):
+        app.random_button.invoke()
+        app.window.update()
+    played = app.preview.played
+    assert len(played) == 6 and "Gameboy 160bpm bmin" not in played
+    assert all(first != second for first, second in zip(played, played[1:]))
+
+
+def test_random_beat_with_one_or_no_result(app):
+    find(app, "nothing like this")
+    app.random_button.invoke()
+    assert app.preview.played == []
+    find(app, "gameboy")
+    app.random_button.invoke()
+    app.random_button.invoke()
+    assert app.preview.played == ["Gameboy 160bpm bmin"] * 2
+
+
+def test_r_plays_a_random_beat_even_with_caps_lock(app):
+    press(app, "<r>")
+    press(app, "<R>")
+    assert len(app.preview.played) == 2
