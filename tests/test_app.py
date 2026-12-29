@@ -775,6 +775,28 @@ def test_new_tag_never_removes_one(app, monkeypatch, answer):
     assert app.marks.get(beat).tags == ("sad",)
 
 
+@pytest.mark.parametrize("answer", ["All tags", "all tags", " ALL  TAGS "])
+def test_name_of_the_filter_entry_is_rejected_as_a_new_tag(app, monkeypatch, errors, answer):
+    beat = app.rows[app.tree.get_children()[0]]
+    app.marks.toggle_tag(beat, "sad")
+    before = app.marks.path.read_bytes()
+    monkeypatch.setattr(app_module, "ask_tag", lambda _: answer)
+    app.tag_menu(beat).invoke("end")
+    assert errors == ['"All tags" is already used by the filter. Please choose another name.']
+    assert app.marks.path.read_bytes() == before
+    assert app.marks.tags() == ["sad"]
+
+
+def test_existing_tag_named_like_the_filter_entry_can_be_removed(app, stick, errors):
+    app.marks.path.write_text('{"gameboy|160|bmin": {"tags": ["All tags"]}}', encoding="utf-8")
+    rescan(app)
+    row = app.tree.get_children()[0]
+    assert app.tree.set(row, "tags") == "All tags"
+    app.tag_menu(app.rows[row]).invoke(0)
+    assert app.tree.set(row, "tags") == "" and app.marks.tags() == []
+    assert json.loads(app.marks.path.read_text(encoding="utf-8")) == {} and errors == []
+
+
 def test_removing_the_last_use_of_a_tag_resets_its_filter(app):
     beat = app.rows[app.tree.get_children()[0]]
     app.marks.toggle_tag(beat, "sad")

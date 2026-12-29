@@ -37,6 +37,7 @@ NOTHING_SELECTED = "No beat selected"
 NO_TIME = "–:––"
 ALL_TAGS = "All tags"
 NEW_TAG = "New tag…"
+TAG_NAME_TAKEN = f'"{ALL_TAGS}" is already used by the filter. Please choose another name.'
 NOT_USED = "\u2003"  # as wide as ✓
 
 PLAYING_MARK = "▶"
@@ -465,7 +466,9 @@ class App:
 
     def _add_new_tag(self, beat: Beat) -> None:
         tag = ask_tag(self.window)
-        if tag:
+        if tag and " ".join(tag.split()).casefold() == ALL_TAGS.casefold():
+            self._show_error(TAG_NAME_TAKEN)
+        elif tag:
             self._mark(lambda: self.marks.add_tag(beat, tag))
 
     def _popup(self, beat: Beat, x: int, y: int) -> None:
