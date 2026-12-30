@@ -120,3 +120,38 @@ def test_empty_query_finds_everything(name):
 def test_symbols_beside_other_filters_are_ignored():
     assert Query("!!!", (140, 140), None).is_empty is False
     assert found(make_beats("a 140bpm gmin"), "!!!", bpm=(140, 140)) == ["a 140bpm gmin"]
+
+
+@pytest.fixture
+def tagged(tmp_path):
+    marks = Marks(tmp_path / "marks.json")
+    beats = make_beats("free 90bpm", "gone 100bpm", "for juli 110bpm", "gone juli 120bpm")
+    for beat, tags in zip(beats, ((), ("used", "sad"), ("for Juli",), ("Used", "for Juli"))):
+        for tag in tags:
+            marks.add_tag(beat, tag)
+    return lambda tag="", hidden=(): [
+        beat.name for beat in search(beats, Query("", None, None, tag=tag, hidden=frozenset(hidden)), marks)]
+
+
+def test_one_hidden_tag_is_enough_to_hide_a_beat(tagged):
+    assert tagged(hidden=["used"]) == ["free 90bpm", "for juli 110bpm"]
+    assert tagged(hidden=["used", "for juli"]) == ["free 90bpm"]
+
+
+def test_upper_and_lower_case_do_not_matter_for_hidden_tags(tmp_path):
+    marks = Marks(tmp_path / "marks.json")
+    beats = make_beats("x 90bpm")
+    marks.add_tag(beats[0], "USED")
+    assert search(beats, Query("", None, None, hidden=frozenset({"used"})), marks) == []
+
+
+def test_chosen_tag_wins_over_hiding_the_same_tag(tagged):
+    assert tagged("USED", ["used"]) == ["gone 100bpm", "gone juli 120bpm"]
+
+
+def test_other_hidden_tags_still_apply_to_the_chosen_tag(tagged):
+    assert tagged("for Juli", ["used"]) == ["for juli 110bpm"]
+
+
+def test_query_with_only_hidden_tags_is_not_empty():
+    assert Query("", None, None, hidden=frozenset({"used"})).is_empty is False

@@ -1,7 +1,10 @@
 import json
 import os
+import threading
 import time
 import tkinter as tk
+import zipfile
+from datetime import date
 
 import pytest
 
@@ -78,14 +81,14 @@ def opened(monkeypatch):
 @pytest.fixture
 def copied(monkeypatch):
     paths = []
-    monkeypatch.setattr(app_module, "copy_file", lambda path, window: paths.append(path.stem))
+    monkeypatch.setattr(app_module, "copy_files", lambda files, window: paths.extend(path.stem for path in files))
     return paths
 
 
 @pytest.fixture
 def dragged(monkeypatch):
     paths = []
-    monkeypatch.setattr(app_module, "drag_file", lambda path, window: paths.append(path.stem))
+    monkeypatch.setattr(app_module, "drag_files", lambda files, window: paths.extend(path.stem for path in files))
     return paths
 
 
@@ -480,10 +483,10 @@ def test_ctrl_c_on_a_missing_file_shows_an_error(app, stick, copied, errors):
 
 
 def test_blocked_clipboard_shows_an_error(app, monkeypatch, errors):
-    def blocked(path, window):
+    def blocked(files, window):
         raise OSError(0, "Access denied")
 
-    monkeypatch.setattr(app_module, "copy_file", blocked)
+    monkeypatch.setattr(app_module, "copy_files", blocked)
     press(app, "<Home>")
     press(app, "<Control-c>")
     assert errors == ["The beat could not be copied:\nAccess denied"]
@@ -546,10 +549,10 @@ def test_dragging_a_missing_file_shows_an_error(app, stick, dragged, errors):
 
 
 def test_failed_drag_shows_an_error(app, monkeypatch, errors):
-    def failing(path, window):
+    def failing(files, window):
         raise OSError(0, "Access denied")
 
-    monkeypatch.setattr(app_module, "drag_file", failing)
+    monkeypatch.setattr(app_module, "drag_files", failing)
     drag(app, app.tree.get_children()[0], "name")
     assert errors == ["The beat could not be dragged:\nAccess denied"]
 
@@ -1020,6 +1023,9 @@ def test_player_fits_into_the_smallest_window(app):
     app.window.update()
     player = app.folder_button.master
     assert player.winfo_reqwidth() <= player.winfo_width()
+    for button in (app.project_button, app.folder_button):
+        assert button.winfo_width() >= button.winfo_reqwidth()
+    assert app.title_label.winfo_width() >= app.line * 9  # a name such as "night drive 140bpm" stays readable
     assert app.autoplay_switch.winfo_width() >= app.autoplay_switch.winfo_reqwidth()
 
 
@@ -1444,3 +1450,750 @@ def test_mouse_wheel_over_a_closed_dropdown_changes_nothing(app):
         dropdown.event_generate("<MouseWheel>", delta=-120)
     settle(app)
     assert (app.key.get(), app.tag.get(), len(rows(app))) == ("", "All tags", 3)
+
+
+def tag_beats(app, *tags):
+    """Gives the first beat the first tag and so on, None leaves one out."""
+    for beat, tag in zip([app.rows[row] for row in app.tree.get_children()], tags):
+        if tag:
+            app.marks.add_tag(beat, tag)
+    app._update_tag_filter()
+
+
+def hide(app, *positions):
+    for position in positions:
+        app.hide_menu().invoke(position)
+    settle(app)
+
+
+def test_hiding_tags_removes_every_beat_with_one_of_them(app):
+    tag_beats(app, "sold", "used")
+    assert app.hide_button["text"] == "Hide tags"
+    hide(app, 0)
+    assert rows(app) == ["was geht 140bpm gmin", "was los 140bpm gmin"]
+    assert app.hide_button["text"] == "Hiding 1 tag"
+    hide(app, 1)
+    assert rows(app) == ["was los 140bpm gmin"]
+    assert app.hide_button["text"] == "Hiding 2 tags"
+    assert app.status.get() == "1 match"
+    assert [app.hide_menu().entrycget(index, "label")[0] for index in (0, 1)] == ["✓", "✓"]
+
+
+def test_clicking_a_hidden_tag_again_shows_its_beats(app):
+    tag_beats(app, "used")
+    hide(app, 0, 0)
+    assert len(rows(app)) == 3 and app.hide_button["text"] == "Hide tags"
+    assert app.hide_menu().entrycget(0, "label") == f"{app_module.NOT_USED} used"
+
+
+def test_hide_menu_without_tags_has_one_greyed_out_entry(app):
+    menu = app.hide_menu()
+    assert menu.index("end") == 0
+    assert (menu.entrycget(0, "label"), menu.entrycget(0, "state")) == ("No tags yet", "disabled")
+
+
+def test_hide_button_opens_the_menu_below_it(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(tk.Menu, "tk_popup", lambda menu, x, y: shown.append((menu.entrycget(0, "label"), x, y)))
+    app.window.update()
+    app.hide_button.invoke()
+    button = app.hide_button
+    assert shown == [("No tags yet", button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())]
+
+
+def test_clear_shows_hidden_beats_again(app):
+    tag_beats(app, "used")
+    hide(app, 0)
+    app.clear()
+    settle(app)
+    assert len(rows(app)) == 3 and app.hide_button["text"] == "Hide tags"
+
+
+def test_tag_that_is_gone_is_no_longer_hidden(app):
+    tag_beats(app, "sold", "used")
+    first = app.rows[app.tree.get_children()[0]]
+    hide(app, 0, 1)
+    app.tag_menu(first).invoke(0)
+    settle(app)
+    assert app.hide_button["text"] == "Hiding 1 tag"
+    assert first.name in rows(app)
+
+
+def test_random_beat_skips_a_beat_that_was_just_given_a_hidden_tag(app):
+    tag_beats(app, None, None, "used")
+    hide(app, 0)
+    first, second = app.tree.get_children()
+    app.tag_menu(app.rows[first]).invoke(0)
+    settle(app)
+    assert len(rows(app)) == 2  # its row stays until the list is built again
+    for _ in range(8):
+        app.play_random()
+        app.window.update()
+    assert set(app.preview.played) == {"was geht 140bpm gmin"}
+
+
+def test_random_beat_does_nothing_if_only_hidden_beats_are_left(app):
+    tag_beats(app, None, None, "used")
+    hide(app, 0)
+    for row in app.tree.get_children():
+        app.tag_menu(app.rows[row]).invoke(0)
+    app.play_random()
+    assert app.preview.played == [] and app.selected_beat() is None
+
+
+def test_filters_fit_into_the_smallest_window(app):
+    tag_beats(app, "sold", "used", "sad")
+    hide(app, 0, 1, 2)
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    filters = app.hide_button.master
+    assert filters.winfo_reqwidth() <= filters.winfo_width()
+    assert app.random_button.winfo_x() >= app.hide_button.winfo_x() + app.hide_button.winfo_width()
+
+
+@pytest.fixture
+def started(monkeypatch):
+    projects = []
+    monkeypatch.setattr(app_module, "start_project", lambda path: projects.append(path.name))
+    return projects
+
+
+def add_project(stick, folder, name, days_old=0):
+    file = stick / "Beats" / folder / name
+    file.touch()
+    os.utime(file, (NOON - days_old * 86400,) * 2)
+    return file
+
+
+def can_open_project(app):
+    return app.project_button.instate(["!disabled"])
+
+
+def test_project_button_opens_the_newest_project_and_stops_the_preview(app, stick, started):
+    add_project(stick, "was geht 140bpm gmin", "old.flp", 5)
+    add_project(stick, "was geht 140bpm gmin", "new.flp", 1)
+    rescan(app)
+    play_row(app, app.tree.get_children()[1])
+    app.window.update()
+    assert can_open_project(app)
+    app.project_button.invoke()
+    assert started == ["new.flp"] and app.preview.is_playing is False
+
+
+def test_project_button_is_greyed_out_without_a_project_or_a_beat(app, stick):
+    add_project(stick, "was geht 140bpm gmin", "x.flp")
+    rescan(app)
+    app.tree.selection_set()
+    app.window.update()
+    assert not can_open_project(app)
+    for row, expected in zip(app.tree.get_children(), (False, True, False)):
+        app.tree.selection_set(row)
+        app.window.update()
+        assert can_open_project(app) is expected
+
+
+def test_project_of_another_beat_in_the_same_folder_is_never_opened(app, stick, started):
+    for name in ("one 100bpm", "two 110bpm"):
+        add_beat(stick, name, -1, "Public")
+    add_project(stick, "Public", "one.flp")
+    rescan(app)
+    for name, expected in (("one 100bpm", True), ("two 110bpm", False)):
+        app.tree.selection_set(next(row for row, beat in app.rows.items() if beat.name == name))
+        app.window.update()
+        assert can_open_project(app) is expected
+    app.open_project()
+    assert started == []
+
+
+def test_versions_in_one_folder_share_every_project_there(app, stick, versions, started):
+    add_project(stick, "Gameboy 160bpm bmin", "whatever.flp")
+    rescan(app)
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert started == ["whatever.flp"]
+
+
+def test_project_saved_after_the_scan_is_opened(app, stick, started):
+    add_project(stick, "Gameboy 160bpm bmin", "old.flp", 3)
+    rescan(app)
+    add_project(stick, "Gameboy 160bpm bmin", "saved later.flp")
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert started == ["saved later.flp"]
+
+
+def test_project_that_is_gone_is_reported(app, stick, started, errors):
+    file = add_project(stick, "Gameboy 160bpm bmin", "x.flp")
+    rescan(app)
+    file.unlink()
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert errors == ["There is no FL project next to this beat any more."] and started == []
+
+
+def test_project_windows_cannot_open_is_reported(app, stick, monkeypatch, errors):
+    def failing(path):
+        raise OSError(0, "No program is associated")
+
+    monkeypatch.setattr(app_module, "start_project", failing)
+    add_project(stick, "Gameboy 160bpm bmin", "x.flp")
+    rescan(app)
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert errors == ["The project could not be opened:\nNo program is associated"]
+
+
+def test_project_of_a_playing_beat_can_be_opened_when_a_search_hides_it(app, stick, started):
+    add_project(stick, "Gameboy 160bpm bmin", "x.flp")
+    rescan(app)
+    play_row(app, app.tree.get_children()[0])
+    find(app, "nothing like this")
+    app.project_button.invoke()
+    assert started == ["x.flp"]
+
+
+def click_with(app, modifier, row, column="name"):
+    app.window.update()
+    x, y, width, height = app.tree.bbox(row, column)
+    x, y = x + width // 2, y + height // 2
+    app.tree.event_generate(f"<{modifier}-ButtonPress-1>", x=x, y=y)
+    app.tree.event_generate(f"<{modifier}-ButtonRelease-1>", x=x, y=y)
+    app.window.update()
+
+
+def ctrl_click(app, row, column="name"):
+    click_with(app, "Control", row, column)
+
+
+def shift_click(app, row, column="name"):
+    click_with(app, "Shift", row, column)
+
+
+def selected(app):
+    return [beat.name for beat in app.selected_beats()]
+
+
+GAMEBOY, GEHT, LOS = "Gameboy 160bpm bmin", "was geht 140bpm gmin", "was los 140bpm gmin"
+
+
+def test_ctrl_click_adds_and_removes_a_beat(app):
+    first, second, third = app.tree.get_children()
+    click(app, third, "name")
+    ctrl_click(app, first)
+    assert selected(app) == [GAMEBOY, LOS]
+    ctrl_click(app, second)
+    assert selected(app) == [GAMEBOY, GEHT, LOS]
+    ctrl_click(app, first)
+    assert selected(app) == [GEHT, LOS]
+
+
+def test_quick_ctrl_clicks_on_one_beat_count_one_by_one(app, opened):
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    for expected in ([GAMEBOY, GEHT], [GAMEBOY], [GAMEBOY, GEHT], [GAMEBOY]):
+        ctrl_click(app, second)
+        assert selected(app) == expected
+    assert opened == []
+
+
+def test_quick_shift_clicks_open_nothing(app, opened):
+    first, _, third = app.tree.get_children()
+    click(app, first, "name")
+    for _ in range(3):
+        shift_click(app, third)
+    assert selected(app) == [GAMEBOY, GEHT, LOS] and opened == []
+
+
+def test_double_click_that_began_with_ctrl_opens_the_clicked_beat(app, opened):
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    click(app, second, "name")
+    assert opened == [GEHT] and selected(app) == [GEHT]
+
+
+def test_shift_click_over_a_closed_group_selects_only_its_newest_version(app, versions):
+    click(app, app.tree.get_children()[1], "name")
+    shift_click(app, versions)
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT]
+    click(app, versions, "bpm")
+    shift_click(app, app.tree.get_children()[2])
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT, LOS]
+
+
+def test_shift_click_over_an_open_group_selects_its_versions_too(app, versions):
+    app.tree.item(versions, open=True)
+    click(app, versions, "name")
+    shift_click(app, app.tree.get_children()[1])
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GAMEBOY, "Gameboy 160bpm bmin_2", GEHT]
+
+
+@pytest.mark.parametrize("key", ["<Control-a>", "<Control-A>"])
+def test_ctrl_a_selects_the_rows_you_can_see(app, versions, key):
+    press(app, key)
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT, LOS]
+    app.tree.item(versions, open=True)
+    press(app, key)
+    assert len(selected(app)) == 5
+
+
+def test_ctrl_a_works_after_clicking_a_button_and_then_keys_reach_the_list(app):
+    focus(app, app.rescan_button)
+    press_focused(app, "<Control-a>")
+    assert len(selected(app)) == 3
+    assert str(app.window.tk.call("focus")) == str(app.tree)
+
+
+def test_ctrl_a_in_the_name_field_selects_only_the_text(app):
+    find(app, "was")
+    focus(app, app.name_entry)
+    app.name_entry.selection_clear()
+    press_focused(app, "<Control-a>")
+    assert app.name_entry.selection_get() == "was"
+    assert selected(app) == []
+
+
+def test_player_keeps_showing_the_beat_that_was_clicked_first(app):
+    click(app, app.tree.get_children()[2], "name")
+    ctrl_click(app, app.tree.get_children()[0])
+    assert app.player_title.get() == LOS and app.selected_beat().name == LOS
+    ctrl_click(app, app.tree.get_children()[2])
+    assert app.player_title.get() == GAMEBOY
+
+
+def test_selecting_several_beats_does_not_switch_the_music(app):
+    first, second, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, second)
+    ctrl_click(app, first)  # leaves only another beat than the playing one
+    assert selected(app) == [GEHT]
+    shift_click(app, third)
+    press(app, "<Control-a>")
+    assert app.preview.played == [GAMEBOY] and app.preview.is_playing
+    assert app.player_title.get() == GAMEBOY
+
+
+def test_arrow_after_selecting_several_beats_switches_the_music_again(app):
+    first, second, _ = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, second)
+    press(app, "<Down>")
+    assert selected(app) == [GEHT] and app.preview.played == [GAMEBOY, GEHT]
+
+
+def test_plain_click_reduces_the_selection_to_one_beat(app):
+    press(app, "<Control-a>")
+    click(app, app.tree.get_children()[1], "name")
+    assert selected(app) == [GEHT]
+
+
+def test_autoplay_leaves_several_selected_beats_alone(autoplay):
+    first, second, third = autoplay.tree.get_children()
+    play_row(autoplay, first)
+    ctrl_click(autoplay, third)
+    end_beat(autoplay)
+    assert autoplay.preview.played == [GAMEBOY, GEHT]
+    assert selected(autoplay) == [GAMEBOY, LOS]
+    assert marked(autoplay) == [GEHT] and autoplay.player_title.get() == GEHT
+
+
+def test_player_buttons_refer_to_the_beat_shown_there(autoplay, opened, stick, started):
+    add_project(stick, GEHT, "playing.flp")
+    rescan(autoplay)
+    first, _, third = autoplay.tree.get_children()
+    for button, result in ((autoplay.folder_button, opened), (autoplay.project_button, started)):
+        play_row(autoplay, first)
+        ctrl_click(autoplay, third)
+        end_beat(autoplay)
+        assert autoplay.player_title.get() == GEHT
+        button.invoke()
+    assert opened == [GEHT] and started == ["playing.flp"]
+
+
+def test_random_beat_replaces_a_selection_of_several(app):
+    press(app, "<Control-a>")
+    app.play_random()
+    app.window.update()
+    assert selected(app) == app.preview.played and len(selected(app)) == 1
+
+
+def test_searching_and_sorting_keep_several_selected_beats(app):
+    first, _, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, third)
+    click_heading(app, "name")
+    click_heading(app, "name")
+    assert selected(app) == [LOS, GAMEBOY]
+    assert app.selected_beat().name == GAMEBOY
+    find(app, "was")
+    assert selected(app) == [LOS]
+    assert app.preview.played == [GAMEBOY]
+
+
+def test_selected_beat_that_becomes_an_older_version_stays_selected_and_visible(app, versions):
+    find(app, "bmin_2")
+    first = app.tree.get_children()[0]
+    click(app, first, "name")
+    app.name.set("")
+    settle(app)
+    ctrl_click(app, app.tree.get_children()[1])
+    click_heading(app, "name")
+    assert selected(app) == ["Gameboy 160bpm bmin_2", GEHT]
+
+
+def test_closing_a_group_keeps_the_other_selected_beats(app, versions):
+    click(app, versions, "versions")
+    click(app, app.tree.get_children(versions)[1], "name")
+    ctrl_click(app, app.tree.get_children()[1])
+    click(app, versions, "versions")
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT]
+    assert app.selected_beat().name == "Gameboy 160bpm bmin_3"
+
+
+def test_number_of_selected_beats_is_shown_from_two_on(app):
+    label = app.selected_count
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    assert label.winfo_manager() == ""
+    ctrl_click(app, second)
+    assert label.winfo_manager() == "grid" and label["text"] == "2 selected"
+    press(app, "<Control-a>")
+    assert label["text"] == "3 selected"
+    find(app, "gameboy")
+    assert label.winfo_manager() == ""
+    press(app, "<Control-a>")
+    find(app, "nothing like this")
+    assert label.winfo_manager() == ""
+
+
+def test_t_opens_the_menu_at_the_beat_clicked_first(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(app, "_popup", lambda beat, x, y: shown.append(beat.name))
+    click(app, app.tree.get_children()[2], "name")
+    ctrl_click(app, app.tree.get_children()[0])
+    press(app, "<t>")
+    assert shown == [LOS]
+
+
+def test_keys_reach_the_list_after_a_ctrl_click(app):
+    focus(app, app.name_entry)
+    ctrl_click(app, app.tree.get_children()[1])
+    assert str(app.window.tk.call("focus")) == str(app.tree)
+    assert selected(app) == [GEHT]
+
+
+def tags(app):
+    return [app.tree.set(row, "tags") for row in app.tree.get_children()]
+
+
+def labels(menu):
+    return [menu.entrycget(index, "label")[0] for index in range(menu.index("end"))]
+
+
+@pytest.fixture
+def menus(monkeypatch):
+    """The menus that were opened, without waiting for a click."""
+    shown = []
+    monkeypatch.setattr(tk.Menu, "tk_popup", lambda menu, x, y: shown.append(menu))
+    return shown
+
+
+def right_click(app, row):
+    app.window.update()
+    x, y, _, height = app.tree.bbox(row, "name")
+    app.tree.event_generate("<Button-3>", x=x + 5, y=y + height // 2)
+    app.window.update()
+
+
+def test_f_gives_all_selected_beats_a_star_and_then_removes_all(app):
+    first, _, third = app.tree.get_children()
+    app.toggle_favourite(app.rows[third])
+    click(app, first, "name")
+    ctrl_click(app, third)
+    press(app, "<f>")
+    assert stars(app) == ["★", "☆", "★"]
+    press(app, "<f>")
+    assert stars(app) == ["☆", "☆", "☆"]
+
+
+def test_f_on_two_versions_of_one_beat_counts_once(app, versions):
+    app.tree.item(versions, open=True)
+    click(app, versions, "name")
+    ctrl_click(app, app.tree.get_children(versions)[0])
+    press(app, "<f>")
+    assert stars(app)[0] == "★"
+
+
+def test_stars_of_several_beats_are_remembered_with_all_their_files(app):
+    for beat in app.rows.values():
+        beat.path.write_bytes(beat.name.encode())
+    press(app, "<Control-a>")
+    press(app, "<f>")
+    wait(app, lambda: sorted(known_files(app)) == [f"{name}.mp3" for name in (GAMEBOY, GEHT, LOS)])
+
+
+def test_click_on_a_star_in_a_selection_changes_only_that_beat(app):
+    press(app, "<Control-a>")
+    click(app, app.tree.get_children()[1], "star")
+    assert stars(app) == ["☆", "★", "☆"] and len(selected(app)) == 3
+
+
+def test_failed_save_leaves_all_selected_beats_unchanged(app, errors, monkeypatch):
+    monkeypatch.setattr("core.marks.os.replace", lambda *_: (_ for _ in ()).throw(PermissionError("locked")))
+    press(app, "<Control-a>")
+    press(app, "<f>")
+    assert stars(app) == ["☆", "☆", "☆"] and len(errors) == 1
+
+
+def test_tag_menu_for_several_beats_shows_which_of_them_have_a_tag(app, menus):
+    tag_beats(app, "all", "all", "some")
+    tag_beats(app, None, "some")
+    first, second, _ = app.tree.get_children()
+    app.marks.add_tag(app.beats[-1], "zero")
+    click(app, first, "name")
+    ctrl_click(app, second)
+    press(app, "<t>")
+    assert labels(menus[-1]) == ["✓", "–", app_module.NOT_USED]
+
+
+def test_click_in_the_tag_menu_changes_all_selected_beats(app, menus):
+    tag_beats(app, "sad")
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    right_click(app, second)
+    menus[-1].invoke(0)
+    assert tags(app) == ["sad", "sad", ""]
+    right_click(app, first)
+    menus[-1].invoke(0)
+    assert tags(app) == ["", "", ""]
+
+
+def test_new_tag_goes_to_all_selected_beats_in_the_known_spelling(app, menus, monkeypatch):
+    tag_beats(app, None, None, "Sad")
+    monkeypatch.setattr(app_module, "ask_tag", lambda _: "sad")
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    press(app, "<t>")
+    menus[-1].invoke("end")
+    assert tags(app) == ["Sad", "Sad", "Sad"]
+
+
+def test_right_click_on_another_beat_changes_only_that_beat(app, menus):
+    tag_beats(app, "sad")
+    first, second, third = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    right_click(app, third)
+    menus[-1].invoke(0)
+    assert tags(app) == ["sad", "", "sad"] and selected(app) == [GAMEBOY, GEHT]
+
+
+def test_ctrl_c_copies_all_selected_beats_in_the_order_of_the_list(app, copied):
+    first, _, third = app.tree.get_children()
+    click(app, third, "name")
+    ctrl_click(app, first)
+    press(app, "<Control-c>")
+    assert copied == [GAMEBOY, LOS]
+
+
+def test_dragging_a_selected_beat_drags_all_and_keeps_the_selection(app, dragged):
+    first, second, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, third)
+    drag(app, third, "bpm")
+    assert dragged == selected(app) == [GAMEBOY, LOS]
+    assert app.preview.played == [GAMEBOY]
+    app.tree.event_generate("<ButtonRelease-1>", x=5, y=5)  # a late release changes nothing either
+    app.window.update()
+    assert selected(app) == [GAMEBOY, LOS]
+
+
+def test_dragging_another_beat_drags_only_that_one(app, dragged):
+    first, second, third = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    drag(app, third, "name")
+    assert dragged == [LOS]
+
+
+def test_pressing_on_a_selected_beat_reduces_the_selection_only_on_release(app, dragged):
+    press(app, "<Control-a>")
+    focus(app, app.name_entry)
+    x, y, _, height = app.tree.bbox(app.tree.get_children()[1], "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x + 5, y=y + height // 2)
+    app.window.update()
+    assert len(selected(app)) == 3
+    app.tree.event_generate("<B1-Motion>", x=x + 6, y=y + height // 2)  # only a shaky click
+    app.tree.event_generate("<ButtonRelease-1>", x=x + 6, y=y + height // 2)
+    app.window.update()
+    assert selected(app) == [GEHT] and dragged == []
+    assert str(app.window.tk.call("focus")) == str(app.tree)
+
+
+def test_plain_click_on_a_selected_beat_switches_the_music(app):
+    first, second, _ = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, second)
+    click(app, second, "bpm")
+    assert selected(app) == [GEHT] and app.preview.played == [GAMEBOY, GEHT]
+
+
+def test_double_click_on_a_selected_beat_opens_explorer_once(app, opened):
+    press(app, "<Control-a>")
+    row = app.tree.get_children()[1]
+    click(app, row, "name")
+    click(app, row, "name")
+    assert opened == [GEHT] and selected(app) == [GEHT]
+
+
+@pytest.mark.parametrize("action", ["copy", "drag"])
+def test_one_missing_file_stops_the_whole_selection(app, stick, copied, dragged, errors, action):
+    missing = stick / "Beats" / GEHT / f"{GEHT}.mp3"
+    missing.unlink()
+    press(app, "<Control-a>")
+    if action == "copy":
+        press(app, "<Control-c>")
+    else:
+        drag(app, app.tree.get_children()[0], "name")
+    assert copied == dragged == []
+    assert errors == [f"The file is no longer there:\n{missing}"]
+
+
+def test_several_missing_files_are_named_in_one_message(app, stick, copied, errors):
+    for name in (GAMEBOY, GEHT):
+        (stick / "Beats" / name / f"{name}.mp3").unlink()
+    press(app, "<Control-a>")
+    press(app, "<Control-c>")
+    assert copied == [] and len(errors) == 1
+    assert errors[0].startswith("These files are no longer there:\n")
+    assert GAMEBOY in errors[0] and GEHT in errors[0] and LOS not in errors[0]
+
+
+@pytest.fixture
+def save_as(monkeypatch, tmp_path):
+    """Chooses this file in the save dialog and collects what the dialog was opened with."""
+    asked = []
+
+    def choose(name):
+        path = str(tmp_path / name).replace("\\", "/") if name else ""
+        monkeypatch.setattr(app_module.filedialog, "asksaveasfilename", lambda **options: asked.append(options) or path)
+        return asked
+
+    return choose
+
+
+@pytest.fixture
+def held_zip(monkeypatch):
+    """Holds back the writing until the event is set."""
+    release, save = threading.Event(), app_module.save_package
+    monkeypatch.setattr(app_module, "save_package", lambda *arguments: (release.wait(5), save(*arguments)))
+    yield release
+    release.set()
+
+
+def saved(app):
+    wait(app, lambda: not app.saving)
+
+
+def test_zip_of_the_selected_beats_is_saved_and_shown(app, tmp_path, save_as, opened):
+    asked = save_as("Juli.zip")
+    first, _, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, third)
+    app.zip_button.invoke()
+    saved(app)
+    assert zipfile.ZipFile(tmp_path / "Juli.zip").namelist() == [f"{GAMEBOY}.mp3", f"{LOS}.mp3"]
+    assert opened == ["Juli"] and app.preview.is_playing
+    assert asked[0]["initialfile"] == f"Beats {date.today().isoformat()}.zip"
+
+
+def test_zip_button_appears_with_two_selected_beats(app):
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    assert app.zip_button.winfo_manager() == ""
+    ctrl_click(app, second)
+    assert app.zip_button.winfo_manager() == "grid" and app.zip_button.instate(["!disabled"])
+
+
+def test_zip_button_is_greyed_out_while_saving_and_the_window_stays_usable(app, save_as, held_zip, opened):
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert app.zip_button.instate(["disabled"]) and app.selected_count["text"] == "Saving 3 beats…"
+    find(app, "gameboy")  # fewer selected beats do not hide what is going on
+    assert app.zip_button.winfo_manager() == "grid" and app.selected_count["text"] == "Saving 3 beats…"
+    assert opened == []
+    held_zip.set()
+    saved(app)
+    assert opened == ["x"] and app.zip_button.winfo_manager() == ""
+
+
+def test_cancelling_the_save_dialog_does_nothing(app, tmp_path, save_as, opened):
+    save_as("")
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert not app.saving and opened == [] and list(tmp_path.glob("*.zip*")) == []
+
+
+def test_missing_file_is_named_before_the_save_dialog(app, stick, save_as, errors):
+    asked = save_as("x.zip")
+    (stick / "Beats" / GEHT / f"{GEHT}.mp3").unlink()
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert asked == [] and not app.saving and len(errors) == 1 and GEHT in errors[0]
+
+
+def test_failed_zip_shows_an_error_and_can_be_tried_again(app, save_as, errors, opened, monkeypatch):
+    save_as("x.zip")
+
+    def failing(target, files):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(app_module, "save_package", failing)
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    saved(app)
+    assert errors == ["The ZIP could not be saved:\nNo space left on device"] and opened == []
+    assert app.zip_button.instate(["!disabled"]) and app.selected_count["text"] == "3 selected"
+
+
+def test_zip_never_replaces_a_file_that_is_no_zip(app, stick, save_as, errors):
+    beat = stick / "Beats" / LOS / f"{LOS}.mp3"
+    beat.write_bytes(b"beat")
+    save_as(beat.relative_to(stick))
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert not app.saving and beat.read_bytes() == b"beat"
+    assert errors == ["The name has to end in .zip."]
+
+
+def test_zip_is_finished_even_if_the_window_is_closed(app, tmp_path, save_as, held_zip):
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    before = set(threading.enumerate())
+    app.zip_button.invoke()
+    writer, = set(threading.enumerate()) - before
+    app.close()
+    assert writer.daemon is False  # Python waits for it before the program ends
+    held_zip.set()
+    writer.join(5)
+    assert len(zipfile.ZipFile(tmp_path / "x.zip").namelist()) == 3
+
+
+@pytest.mark.parametrize("saving", [False, True])
+def test_footer_fits_into_the_smallest_window(app, save_as, held_zip, saving):
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    if saving:
+        app.zip_button.invoke()
+    app.status.set("1234 matches · 2345 files")
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    footer = app.zip_button.master
+    assert footer.winfo_reqwidth() <= footer.winfo_width()

@@ -11,13 +11,14 @@ ATTEMPTS = 10
 RETRY_SECONDS = 0.02
 
 
-def file_list(path: Path) -> bytes:
+def file_list(*paths: Path) -> bytes:
     header = HEADER.pack(HEADER.size, 0, 0, 0, 1)  # where the paths start, no drop position, paths in Unicode
-    return header + f"{path.absolute()}\0\0".encode("utf-16-le")
+    ended = "".join(f"{path.absolute()}\0" for path in paths)
+    return header + f"{ended}\0".encode("utf-16-le")
 
 
-def copy_file(path: Path, window: int) -> None:
-    """Copies the file itself, so that it can be pasted into Explorer, Discord or a mail."""
+def copy_files(paths: list[Path], window: int) -> None:
+    """Copies the files themselves, so that they can be pasted into Explorer, Discord or a mail."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     kernel32.GlobalAlloc.argtypes = wintypes.UINT, ctypes.c_size_t
@@ -28,7 +29,7 @@ def copy_file(path: Path, window: int) -> None:
     user32.SetClipboardData.argtypes = wintypes.UINT, wintypes.HANDLE
     user32.SetClipboardData.restype = wintypes.HANDLE
 
-    data = file_list(path)
+    data = file_list(*paths)
     memory = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
     if not memory:
         raise ctypes.WinError(ctypes.get_last_error())
