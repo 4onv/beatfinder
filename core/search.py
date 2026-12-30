@@ -36,6 +36,7 @@ class Query:
     incomplete: bool = False
     favourites: bool = False
     tag: str = ""
+    hidden: frozenset[str] = frozenset()  # tags in casefold
 
     @property
     def words(self) -> list[str]:
@@ -43,12 +44,18 @@ class Query:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.words or self.bpm or self.key or self.incomplete or self.favourites or self.tag)
+        return not (
+            self.words or self.bpm or self.key or self.incomplete or self.favourites or self.tag or self.hidden)
 
 
 def search(beats: list[Beat], query: Query, marks: Marks) -> list[Beat]:
     words = [search_forms(word) for word in query.words]
     return [beat for beat in beats if _matches(beat, words, query, marks)]
+
+
+def is_hidden(tags: tuple[str, ...], hidden: frozenset[str], chosen: str) -> bool:
+    """The chosen tag wins over hiding the same tag, otherwise choosing it would show an empty list."""
+    return not (hidden - {chosen.casefold()}).isdisjoint(tag.casefold() for tag in tags)
 
 
 def _matches(beat: Beat, words: list[tuple[str, str]], query: Query, marks: Marks) -> bool:
@@ -61,6 +68,8 @@ def _matches(beat: Beat, words: list[tuple[str, str]], query: Query, marks: Mark
     if query.favourites and not marks.get(beat).favourite:
         return False
     if query.tag and query.tag.casefold() not in (tag.casefold() for tag in marks.get(beat).tags):
+        return False
+    if query.hidden and is_hidden(marks.get(beat).tags, query.hidden, query.tag):
         return False
     plain, spelled_out = search_forms(beat.name)
     return all(word in plain or long_word in spelled_out for word, long_word in words)

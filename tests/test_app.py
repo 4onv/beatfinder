@@ -1444,3 +1444,102 @@ def test_mouse_wheel_over_a_closed_dropdown_changes_nothing(app):
         dropdown.event_generate("<MouseWheel>", delta=-120)
     settle(app)
     assert (app.key.get(), app.tag.get(), len(rows(app))) == ("", "All tags", 3)
+
+
+def tag_beats(app, *tags):
+    """Gives the first beat the first tag and so on, None leaves one out."""
+    for beat, tag in zip([app.rows[row] for row in app.tree.get_children()], tags):
+        if tag:
+            app.marks.add_tag(beat, tag)
+    app._update_tag_filter()
+
+
+def hide(app, *positions):
+    for position in positions:
+        app.hide_menu().invoke(position)
+    settle(app)
+
+
+def test_hiding_tags_removes_every_beat_with_one_of_them(app):
+    tag_beats(app, "sold", "used")
+    assert app.hide_button["text"] == "Hide tags"
+    hide(app, 0)
+    assert rows(app) == ["was geht 140bpm gmin", "was los 140bpm gmin"]
+    assert app.hide_button["text"] == "Hiding 1 tag"
+    hide(app, 1)
+    assert rows(app) == ["was los 140bpm gmin"]
+    assert app.hide_button["text"] == "Hiding 2 tags"
+    assert app.status.get() == "1 match"
+    assert [app.hide_menu().entrycget(index, "label")[0] for index in (0, 1)] == ["✓", "✓"]
+
+
+def test_clicking_a_hidden_tag_again_shows_its_beats(app):
+    tag_beats(app, "used")
+    hide(app, 0, 0)
+    assert len(rows(app)) == 3 and app.hide_button["text"] == "Hide tags"
+    assert app.hide_menu().entrycget(0, "label") == f"{app_module.NOT_USED} used"
+
+
+def test_hide_menu_without_tags_has_one_greyed_out_entry(app):
+    menu = app.hide_menu()
+    assert menu.index("end") == 0
+    assert (menu.entrycget(0, "label"), menu.entrycget(0, "state")) == ("No tags yet", "disabled")
+
+
+def test_hide_button_opens_the_menu_below_it(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(tk.Menu, "tk_popup", lambda menu, x, y: shown.append((menu.entrycget(0, "label"), x, y)))
+    app.window.update()
+    app.hide_button.invoke()
+    button = app.hide_button
+    assert shown == [("No tags yet", button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())]
+
+
+def test_clear_shows_hidden_beats_again(app):
+    tag_beats(app, "used")
+    hide(app, 0)
+    app.clear()
+    settle(app)
+    assert len(rows(app)) == 3 and app.hide_button["text"] == "Hide tags"
+
+
+def test_tag_that_is_gone_is_no_longer_hidden(app):
+    tag_beats(app, "sold", "used")
+    first = app.rows[app.tree.get_children()[0]]
+    hide(app, 0, 1)
+    app.tag_menu(first).invoke(0)
+    settle(app)
+    assert app.hide_button["text"] == "Hiding 1 tag"
+    assert first.name in rows(app)
+
+
+def test_random_beat_skips_a_beat_that_was_just_given_a_hidden_tag(app):
+    tag_beats(app, None, None, "used")
+    hide(app, 0)
+    first, second = app.tree.get_children()
+    app.tag_menu(app.rows[first]).invoke(0)
+    settle(app)
+    assert len(rows(app)) == 2  # its row stays until the list is built again
+    for _ in range(8):
+        app.play_random()
+        app.window.update()
+    assert set(app.preview.played) == {"was geht 140bpm gmin"}
+
+
+def test_random_beat_does_nothing_if_only_hidden_beats_are_left(app):
+    tag_beats(app, None, None, "used")
+    hide(app, 0)
+    for row in app.tree.get_children():
+        app.tag_menu(app.rows[row]).invoke(0)
+    app.play_random()
+    assert app.preview.played == [] and app.selected_beat() is None
+
+
+def test_filters_fit_into_the_smallest_window(app):
+    tag_beats(app, "sold", "used", "sad")
+    hide(app, 0, 1, 2)
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    filters = app.hide_button.master
+    assert filters.winfo_reqwidth() <= filters.winfo_width()
+    assert app.random_button.winfo_x() >= app.hide_button.winfo_x() + app.hide_button.winfo_width()

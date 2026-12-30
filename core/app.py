@@ -21,7 +21,7 @@ from core.marks import FileCheck, Marks, MarksError
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.scanner import Beat, ScanError, ScanResult, scan
-from core.search import Query, parse_bpm_range, search
+from core.search import Query, is_hidden, parse_bpm_range, search
 from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
@@ -41,6 +41,7 @@ NOTHING_SELECTED = "No beat selected"
 NO_TIME = "–:––"
 ALL_TAGS = "All tags"
 NEW_TAG = "New tag…"
+NO_TAGS = "No tags yet"
 TAG_NAME_TAKEN = f'"{ALL_TAGS}" is already used by the filter. Please choose another name.'
 NOT_USED = "\u2003"  # as wide as ✓
 
@@ -96,6 +97,7 @@ class App:
         self.scanning = False
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
+        self.hidden_tags: frozenset[str] = frozenset()  # in casefold
         self.scan_results: queue.Queue[tuple[Path | None, ScanResult | Exception | None, FileCheck]] = queue.Queue()
 
         self.name = tk.StringVar(window)
@@ -197,15 +199,18 @@ class App:
 
     def _build_filters(self, fields: ttk.Frame, gap: int) -> ttk.Frame:
         filters = ttk.Frame(fields)
-        filters.columnconfigure(3, weight=1)
+        filters.columnconfigure(4, weight=1)
         for column, (text, variable) in enumerate(((f"{STAR} Favourites", self.favourites), ("No BPM/key", self.incomplete))):
             ttk.Checkbutton(filters, text=text, variable=variable, style="Toggle.TCheckbutton").grid(
                 row=0, column=column, sticky="ns", padx=(0, gap))
         self.tag_filter = ttk.Combobox(
             filters, textvariable=self.tag, values=[ALL_TAGS], width=16, state="readonly", font=load_theme(self.window).body)
         self.tag_filter.grid(row=0, column=2, sticky="ns")
+        self.hide_button = ttk.Button(filters, command=self._open_hide_menu)
+        self.hide_button.grid(row=0, column=3, sticky="ns", padx=gap)
+        self._show_hidden_count()
         self.random_button = ttk.Button(filters, text="Random beat", command=self.play_random)
-        self.random_button.grid(row=0, column=3, sticky="nse")
+        self.random_button.grid(row=0, column=4, sticky="nse")
         return filters
 
     def _build_table(self, line: int) -> ttk.Frame:
@@ -440,8 +445,7 @@ class App:
         try:
             query = Query(
                 self.name.get(), parse_bpm_range(self.bpm.get(), self.bpm_to.get()), self.key.get() or None,
-                self.incomplete.get(),
-                self.favourites.get(), "" if self.tag.get() == ALL_TAGS else self.tag.get(),
+                self.incomplete.get(), self.favourites.get(), self._chosen_tag(), self.hidden_tags,
             )
         except ValueError:
             self._show_beats([], HINT_BPM)
@@ -527,12 +531,45 @@ class App:
         self.tag_filter.configure(values=[ALL_TAGS, *tags])
         if self.tag.get() not in (ALL_TAGS, *tags):
             self.tag.set(ALL_TAGS)
+        self._hide_tags(self.hidden_tags & {tag.casefold() for tag in tags})
+
+    def _chosen_tag(self) -> str:
+        return "" if self.tag.get() == ALL_TAGS else self.tag.get()
+
+    def _hide_tags(self, tags: frozenset[str]) -> None:
+        if tags != self.hidden_tags:
+            self.hidden_tags = tags
+            self._show_hidden_count()
+            self._schedule_search()
+
+    def _show_hidden_count(self) -> None:
+        number = len(self.hidden_tags)
+        self.hide_button.configure(text=f"Hiding {count(number, 'tag', 'tags')}" if number else "Hide tags")
+
+    def hide_menu(self) -> tk.Menu:
+        menu = self._new_menu()
+        for tag in self.marks.tags():
+            menu.add_command(
+                label=f"{'✓' if tag.casefold() in self.hidden_tags else NOT_USED} {tag}",
+                command=lambda tag=tag: self._hide_tags(self.hidden_tags ^ {tag.casefold()}),
+            )
+        if menu.index("end") is None:
+            menu.add_command(label=NO_TAGS, state="disabled")
+        return menu
+
+    def _open_hide_menu(self) -> None:
+        button = self.hide_button
+        self._show_menu(self.hide_menu(), button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+
+    def _new_menu(self) -> tk.Menu:
+        return tk.Menu(
+            self.window, tearoff=False, background=FIELD, foreground=TEXT, activebackground=SELECTED,
+            activeforeground=TEXT, disabledforeground=MUTED, borderwidth=0, relief="flat",
+            font=load_theme(self.window).body,
+        )
 
     def tag_menu(self, beat: Beat) -> tk.Menu:
-        menu = tk.Menu(
-            self.window, tearoff=False, background=FIELD, foreground=TEXT, activebackground=SELECTED,
-            activeforeground=TEXT, borderwidth=0, relief="flat", font=load_theme(self.window).body,
-        )
+        menu = self._new_menu()
         used = {tag.casefold() for tag in self.marks.get(beat).tags}
         for tag in self.marks.tags():
             menu.add_command(
@@ -550,9 +587,12 @@ class App:
             self._mark(beat, lambda: self.marks.add_tag(beat, tag))
 
     def _popup(self, beat: Beat, x: int, y: int) -> None:
+        self._show_menu(self.tag_menu(beat), x, y)
+
+    def _show_menu(self, menu: tk.Menu, x: int, y: int) -> None:
         if self.menu:
             self.menu.destroy()  # not right after closing, Windows may still have to run the chosen entry
-        self.menu = self.tag_menu(beat)
+        self.menu = menu
         self.menu.tk_popup(x, y)
 
     def _is_open(self, row: str) -> bool:
@@ -652,6 +692,7 @@ class App:
         for variable in (self.favourites, self.incomplete):
             variable.set(False)
         self.tag.set(ALL_TAGS)
+        self._hide_tags(frozenset())
         self.name_entry.focus_set()
 
     def play(self) -> None:
@@ -668,7 +709,11 @@ class App:
         self._update_player()
 
     def play_random(self) -> None:
-        rows = self.tree.get_children()
+        # A beat that was just given a hidden tag keeps its row until the list is built again.
+        rows = [
+            row for row in self.tree.get_children()
+            if not is_hidden(self.marks.get(self.rows[row]).tags, self.hidden_tags, self._chosen_tag())
+        ]
         others = [row for row in rows if row not in self.tree.selection()]
         if rows:
             self._select(random.choice(others or rows))
