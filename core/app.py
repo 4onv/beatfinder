@@ -20,6 +20,7 @@ from core.location import drive_id, find_beats_folder
 from core.marks import FileCheck, Marks, MarksError
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
+from core.project import belonging, newest_project, start_project
 from core.scanner import Beat, ScanError, ScanResult, scan
 from core.search import Query, is_hidden, parse_bpm_range, search
 from core.single import claim, show_window
@@ -88,6 +89,8 @@ class App:
         self.folder_problem = ""
         self.unreadable_folders: list[Path] = []
         self.beats: list[Beat] = []
+        self.beats_in: dict[Path, set[str]] = {}  # which different beats each folder has, as group keys
+        self.projects: dict[Path, list[str]] = {}
         self.rows: dict[str, Beat] = {}
         self.order = ("date", True)
         self.playing: Beat | None = None
@@ -271,14 +274,14 @@ class App:
     def _build_player(self, line: int, side: int) -> ttk.Frame:
         player = ttk.Frame(self.window, style="Player.TFrame", padding=(side, round(line * 0.8)))
         player.columnconfigure(1, weight=1)
-        self._build_progress(player, line).grid(row=0, column=0, columnspan=6, sticky="ew", pady=(0, line // 2))
+        self._build_progress(player, line).grid(row=0, column=0, columnspan=7, sticky="ew", pady=(0, line // 2))
         self.play_button = ttk.Button(player, style="Play.TButton", command=self.toggle)
         self.play_button.grid(row=1, column=0, rowspan=2)
         # width=1 keeps a long name from pushing the other controls out of the window.
-        ttk.Label(player, textvariable=self.player_title, style="PlayerTitle.TLabel", width=1).grid(
-            row=1, column=1, sticky="sew", padx=line)
+        self.title_label = ttk.Label(player, textvariable=self.player_title, style="PlayerTitle.TLabel", width=1)
+        self.title_label.grid(row=1, column=1, sticky="sew", padx=(line, line // 2))
         ttk.Label(player, textvariable=self.player_details, style="PlayerDetails.TLabel", width=1).grid(
-            row=2, column=1, sticky="new", padx=line)
+            row=2, column=1, sticky="new", padx=(line, line // 2))
         # Moving the focus to the list lets space stop the beat instead of flipping the switch again.
         self.autoplay_switch = ttk.Checkbutton(
             player, text="Autoplay", variable=self.autoplay, style="PlayerToggle.TCheckbutton",
@@ -286,12 +289,15 @@ class App:
         self.autoplay_switch.grid(row=1, column=2, rowspan=2, padx=(0, line))
         ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=1, column=3, rowspan=2)
         ttk.Scale(
-            player, variable=self.volume, length=line * 7,
+            player, variable=self.volume, length=line * 4,
             command=lambda value: self.preview.set_volume(float(value)),
-        ).grid(row=1, column=4, rowspan=2, padx=(line // 2, side))
+        ).grid(row=1, column=4, rowspan=2, padx=(line // 2, line))
+        self.project_button = ttk.Button(
+            player, text="Open FL project", style="Player.TButton", command=self.open_project)
+        self.project_button.grid(row=1, column=5, rowspan=2, padx=(0, line // 2))
         self.folder_button = ttk.Button(
             player, text="Show in Explorer", style="Player.TButton", command=self.open_folder)
-        self.folder_button.grid(row=1, column=5, rowspan=2)
+        self.folder_button.grid(row=1, column=6, rowspan=2)
         return player
 
     def _build_progress(self, player: ttk.Frame, line: int) -> ttk.Frame:
@@ -350,6 +356,10 @@ class App:
             self._show_error(f"The folders could not be searched:\n{describe_error(result)}")
             return
         self.beats = result.beats if result else []
+        self.projects = result.projects if result else {}
+        self.beats_in = {}
+        for beat in self.beats:
+            self.beats_in.setdefault(beat.path.parent, set()).add(group_key(beat))
         self.unreadable_folders = result.unreadable_folders if result else []
         self.folder_problem = self._describe_problem(result)
         status = self._loaded()
@@ -646,6 +656,7 @@ class App:
         self.player_details.set(" · ".join(detail for detail in details if detail))
         self.play_button.state(["!disabled" if beat else "disabled", "selected" if self.playing else "!selected"])
         self.folder_button.state(["!disabled" if beat else "disabled"])
+        self.project_button.state(["!disabled" if self._has_project(self._current_beat()) else "disabled"])
         self._update_progress()
 
     def _update_progress(self) -> None:
@@ -755,6 +766,27 @@ class App:
         self.stop()
         if self._is_there(beat):
             show_in_explorer(beat.path)
+
+    def open_project(self) -> None:
+        beat = self._current_beat()
+        if not self._has_project(beat):
+            return
+        self.stop()
+        project = newest_project(beat, self._is_alone(beat))
+        if not project:
+            self._show_error("There is no FL project next to this beat any more.")
+            return
+        try:
+            start_project(project)
+        except OSError as error:
+            self._show_error(f"The project could not be opened:\n{describe_error(error)}")
+
+    def _has_project(self, beat: Beat | None) -> bool:
+        """As of the last scan, because looking into the folder for every selected beat would be slow on a USB stick."""
+        return beat is not None and bool(belonging(self.projects.get(beat.path.parent, ()), beat, self._is_alone(beat)))
+
+    def _is_alone(self, beat: Beat) -> bool:
+        return self.beats_in.get(beat.path.parent) == {group_key(beat)}
 
     def copy_beat(self) -> None:
         beat = self._current_beat()

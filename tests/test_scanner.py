@@ -253,3 +253,9 @@ def test_new_export_as_mp3_and_wav_wins_over_an_old_mp3(tmp_path):
     touch_at(tmp_path, NOW - MINUTE, "Collabs/x.mp3")
     touch_at(tmp_path, NOW, "Collabs/x.wav")
     assert listed(tmp_path, folders=["Beats", "Collabs"]) == ["Collabs/x.mp3"]
+
+
+def test_projects_are_listed_per_folder(tmp_path):
+    touch(tmp_path, "Beats/a/x 90bpm.mp3", "Beats/a/x.flp", "Beats/a/y.FLP", "Beats/a/z.flp.txt", "Beats/b/z.mp3",
+          "Beats/Backup/old.flp")
+    assert scan(tmp_path, make_config(exclude=["Backup"])).projects == {tmp_path / "Beats/a": ["x.flp", "y.FLP"]}

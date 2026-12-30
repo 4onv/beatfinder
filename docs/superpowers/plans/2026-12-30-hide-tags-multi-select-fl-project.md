@@ -143,15 +143,15 @@ Files: `core/search.py`, `core/app.py`, `tests/test_search.py`, `tests/test_app.
 
 Files: new `core/project.py` and `tests/test_project.py`, plus `core/scanner.py`, `core/app.py` and their tests
 
-- [ ] **Check on the real stick first**, if it is plugged in, and only by reading: how many listed beats have an `.flp` in the same folder, and how many of those folders contain different beats? If almost none have one, stop and tell the user before building this.
-- [ ] **Tests, choice:** only one beat in the folder → newest `.flp`, whatever its name · different beats → only the matching name, newest first · different beats and no matching name → none · `Gameboy_2.flp` belongs to `Gameboy 160bpm bmin` · `night 150bpm.flp` does not belong to `night 140bpm gmin` · `.FLP` in capitals counts · an `.flp` in a subfolder does not count.
-- [ ] **Implement:** `core/project.py` without any window code. One function decides which files belong to the beat, one picks the newest. A file that cannot be read is skipped.
-- [ ] **Scan:** `ScanResult` also returns the `.flp` files per folder. Use the file names `os.walk` already provides, without an extra `stat`.
-- [ ] **Window:** after the scan, store per folder which beats are in it. `_update_player` runs on every selection and must not go through all beats. On click, read the folder again and then choose the newest file.
-- [ ] **Open** with `os.startfile`. Put it into its own function, because it only exists on Windows and tests have to replace it.
-- [ ] **Messages:** the project is gone → `There is no FL project next to this beat any more.` · Windows knows no program for `.flp` or opening fails → `The project could not be opened:` plus the reason.
-- [ ] `test_player_fits_into_the_smallest_window` has to include the new button. The beat's name must remain readable there. If it does not, shorten the volume slider.
-- [ ] Commit.
+- [x] **Check on the real stick first**, if it is plugged in, and only by reading: how many listed beats have an `.flp` in the same folder, and how many of those folders contain different beats? If almost none have one, stop and tell the user before building this.
+- [x] **Tests, choice:** only one beat in the folder → newest `.flp`, whatever its name · different beats → only the matching name, newest first · different beats and no matching name → none · `Gameboy_2.flp` belongs to `Gameboy 160bpm bmin` · `night 150bpm.flp` does not belong to `night 140bpm gmin` · `.FLP` in capitals counts · an `.flp` in a subfolder does not count.
+- [x] **Implement:** `core/project.py` without any window code. One function decides which files belong to the beat, one picks the newest. A file that cannot be read is skipped.
+- [x] **Scan:** `ScanResult` also returns the `.flp` files per folder. Use the file names `os.walk` already provides, without an extra `stat`.
+- [x] **Window:** after the scan, store per folder which beats are in it. `_update_player` runs on every selection and must not go through all beats. On click, read the folder again and then choose the newest file.
+- [x] **Open** with `os.startfile`. Put it into its own function, because it only exists on Windows and tests have to replace it.
+- [x] **Messages:** the project is gone → `There is no FL project next to this beat any more.` · Windows knows no program for `.flp` or opening fails → `The project could not be opened:` plus the reason.
+- [x] `test_player_fits_into_the_smallest_window` has to include the new button. The beat's name must remain readable there. If it does not, shorten the volume slider.
+- [x] Commit.
 
 ### Task 3: Selection
 

@@ -1020,6 +1020,9 @@ def test_player_fits_into_the_smallest_window(app):
     app.window.update()
     player = app.folder_button.master
     assert player.winfo_reqwidth() <= player.winfo_width()
+    for button in (app.project_button, app.folder_button):
+        assert button.winfo_width() >= button.winfo_reqwidth()
+    assert app.title_label.winfo_width() >= app.line * 9  # a name such as "night drive 140bpm" stays readable
     assert app.autoplay_switch.winfo_width() >= app.autoplay_switch.winfo_reqwidth()
 
 
@@ -1543,3 +1546,108 @@ def test_filters_fit_into_the_smallest_window(app):
     filters = app.hide_button.master
     assert filters.winfo_reqwidth() <= filters.winfo_width()
     assert app.random_button.winfo_x() >= app.hide_button.winfo_x() + app.hide_button.winfo_width()
+
+
+@pytest.fixture
+def started(monkeypatch):
+    projects = []
+    monkeypatch.setattr(app_module, "start_project", lambda path: projects.append(path.name))
+    return projects
+
+
+def add_project(stick, folder, name, days_old=0):
+    file = stick / "Beats" / folder / name
+    file.touch()
+    os.utime(file, (NOON - days_old * 86400,) * 2)
+    return file
+
+
+def can_open_project(app):
+    return app.project_button.instate(["!disabled"])
+
+
+def test_project_button_opens_the_newest_project_and_stops_the_preview(app, stick, started):
+    add_project(stick, "was geht 140bpm gmin", "old.flp", 5)
+    add_project(stick, "was geht 140bpm gmin", "new.flp", 1)
+    rescan(app)
+    play_row(app, app.tree.get_children()[1])
+    app.window.update()
+    assert can_open_project(app)
+    app.project_button.invoke()
+    assert started == ["new.flp"] and app.preview.is_playing is False
+
+
+def test_project_button_is_greyed_out_without_a_project_or_a_beat(app, stick):
+    add_project(stick, "was geht 140bpm gmin", "x.flp")
+    rescan(app)
+    app.tree.selection_set()
+    app.window.update()
+    assert not can_open_project(app)
+    for row, expected in zip(app.tree.get_children(), (False, True, False)):
+        app.tree.selection_set(row)
+        app.window.update()
+        assert can_open_project(app) is expected
+
+
+def test_project_of_another_beat_in_the_same_folder_is_never_opened(app, stick, started):
+    for name in ("one 100bpm", "two 110bpm"):
+        add_beat(stick, name, -1, "Public")
+    add_project(stick, "Public", "one.flp")
+    rescan(app)
+    for name, expected in (("one 100bpm", True), ("two 110bpm", False)):
+        app.tree.selection_set(next(row for row, beat in app.rows.items() if beat.name == name))
+        app.window.update()
+        assert can_open_project(app) is expected
+    app.open_project()
+    assert started == []
+
+
+def test_versions_in_one_folder_share_every_project_there(app, stick, versions, started):
+    add_project(stick, "Gameboy 160bpm bmin", "whatever.flp")
+    rescan(app)
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert started == ["whatever.flp"]
+
+
+def test_project_saved_after_the_scan_is_opened(app, stick, started):
+    add_project(stick, "Gameboy 160bpm bmin", "old.flp", 3)
+    rescan(app)
+    add_project(stick, "Gameboy 160bpm bmin", "saved later.flp")
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert started == ["saved later.flp"]
+
+
+def test_project_that_is_gone_is_reported(app, stick, started, errors):
+    file = add_project(stick, "Gameboy 160bpm bmin", "x.flp")
+    rescan(app)
+    file.unlink()
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert errors == ["There is no FL project next to this beat any more."] and started == []
+
+
+def test_project_windows_cannot_open_is_reported(app, stick, monkeypatch, errors):
+    def failing(path):
+        raise OSError(0, "No program is associated")
+
+    monkeypatch.setattr(app_module, "start_project", failing)
+    add_project(stick, "Gameboy 160bpm bmin", "x.flp")
+    rescan(app)
+    app.tree.selection_set(app.tree.get_children()[0])
+    app.window.update()
+    app.project_button.invoke()
+    assert errors == ["The project could not be opened:\nNo program is associated"]
+
+
+def test_project_of_a_playing_beat_can_be_opened_when_a_search_hides_it(app, stick, started):
+    add_project(stick, "Gameboy 160bpm bmin", "x.flp")
+    rescan(app)
+    play_row(app, app.tree.get_children()[0])
+    find(app, "nothing like this")
+    app.project_button.invoke()
+    assert started == ["x.flp"]

@@ -34,11 +34,13 @@ class ScanResult:
     beats: list[Beat]
     missing_folders: list[str]
     unreadable_folders: list[Path]
+    projects: dict[Path, list[str]]  # the names of the FL Studio projects in each folder that has some
 
 
 def scan(root: Path, config: Config) -> ScanResult:
     beats = []
     missing_folders = []
+    projects = {}
     errors: list[OSError] = []
     exclude_folders = [*SYSTEM_FOLDERS, *config.exclude_folders]
     for search_folder in config.search_folders or [""]:
@@ -52,6 +54,8 @@ def scan(root: Path, config: Config) -> ScanResult:
             dirnames[:] = [name for name in dirnames if not is_excluded(name, exclude_folders)]
             folder = Path(current)
             shown_folder = "" if folder == root else folder.relative_to(root).as_posix()
+            if found := [filename for filename in filenames if is_project(filename)]:
+                projects[folder] = found
             for filename in filenames:
                 path = folder / filename
                 if path.suffix[1:].lower() in config.extensions and not is_short(path.stem):
@@ -59,7 +63,8 @@ def scan(root: Path, config: Config) -> ScanResult:
                     beats.append(Beat(path, path.stem, shown_folder, bpm, key, *_date_and_size(path)))
     beats = remove_duplicates(beats, config.extensions)
     unreadable = dict.fromkeys(Path(error.filename) for error in errors if not _is_locked_link(error))
-    return ScanResult(sorted(beats, key=lambda beat: beat.name.casefold()), missing_folders, list(unreadable))
+    beats.sort(key=lambda beat: beat.name.casefold())
+    return ScanResult(beats, missing_folders, list(unreadable), projects)
 
 
 def _is_locked_link(error: OSError) -> bool:
@@ -89,6 +94,10 @@ def is_excluded(name: str, patterns: list[str]) -> bool:
         if folder == wanted or (pattern.rstrip().endswith("*") and folder.startswith(wanted)):
             return True
     return False
+
+
+def is_project(filename: str) -> bool:
+    return filename.lower().endswith(".flp")
 
 
 def is_short(stem: str) -> bool:
