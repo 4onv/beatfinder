@@ -166,10 +166,10 @@ Files: `core/app.py`, `tests/test_app.py`
 
 Files: `core/marks.py`, `core/app.py`, `tests/test_marks.py`, `tests/test_app.py`
 
-- [ ] **Tests:** `F` with mixed stars gives all one, a second `F` removes all · two versions of one beat count once (trap 6) · `marks.json` is written once · if saving fails, no beat is changed · the menu shows `✓`, `–` or nothing · a new tag goes to all selected beats, and existing spelling is kept · right-click on another beat changes only that beat · clicking `☆` in a selection changes only that beat.
-- [ ] **Implement:** `Marks` gets methods that set a fixed value for a list of beats. The existing methods for one beat can use them.
-- [ ] `_mark` takes a list. `_remember_files` must then receive the files of **all** marked beats, otherwise their stars are lost after renaming.
-- [ ] Commit.
+- [x] **Tests:** `F` with mixed stars gives all one, a second `F` removes all · two versions of one beat count once (trap 6) · `marks.json` is written once · if saving fails, no beat is changed · the menu shows `✓`, `–` or nothing · a new tag goes to all selected beats, and existing spelling is kept · right-click on another beat changes only that beat · clicking `☆` in a selection changes only that beat.
+- [x] **Implement:** `Marks` gets methods that set a fixed value for a list of beats. The existing methods for one beat can use them.
+- [x] `_mark` takes a list. `_remember_files` must then receive the files of **all** marked beats, otherwise their stars are lost after renaming.
+- [x] Commit.
 
 ### Task 5: Copy and drag several files
 

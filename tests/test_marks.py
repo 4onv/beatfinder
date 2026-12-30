@@ -223,3 +223,61 @@ def test_marks_of_a_beat_with_an_umlaut_keep_their_entry(marks):
     marks.carry_over([beat])
     assert marks.get(beat) == Mark(True, ("sad",))
     assert list(json.loads(marks.path.read_text(encoding="utf-8"))) == ["märchen|140|gmin"]
+
+
+OTHER = make("y 100bpm gmin")
+THIRD = make("z 110bpm amin")
+
+
+@pytest.fixture
+def writes(monkeypatch):
+    """How often marks.json was written."""
+    from core import marks as marks_module
+
+    done, write = [], marks_module._write
+    monkeypatch.setattr(marks_module, "_write", lambda path, marks: (done.append(1), write(path, marks)))
+    return done
+
+
+def test_a_star_for_several_beats_is_set_and_removed_in_one_write(marks, writes):
+    beats = [BEAT, OTHER, THIRD]
+    marks.toggle_favourite(OTHER)
+    writes.clear()
+    marks.set_favourite(beats, True)
+    assert [reload(marks).get(beat).favourite for beat in beats] == [True] * 3 and len(writes) == 1
+    marks.set_favourite(beats, False)
+    assert json.loads(marks.path.read_text(encoding="utf-8")) == {} and len(writes) == 2
+
+
+def test_two_versions_of_one_beat_count_once(marks):
+    versions = [BEAT, make("x 90bpm emin_2")]
+    marks.set_tag(versions, "sad", True)
+    marks.set_favourite(versions, True)
+    assert marks.get(BEAT) == Mark(True, ("sad",))
+
+
+def test_a_tag_for_several_beats_keeps_other_tags_and_its_spelling(marks, writes):
+    marks.add_tag(BEAT, "Sad")
+    marks.add_tag(OTHER, "dark")
+    writes.clear()
+    marks.set_tag([BEAT, OTHER], " sad ", True)
+    assert [marks.get(beat).tags for beat in (BEAT, OTHER)] == [("Sad",), ("dark", "Sad")]
+    marks.set_tag([BEAT, OTHER], "SAD", False)
+    assert [marks.get(beat).tags for beat in (BEAT, OTHER)] == [(), ("dark",)]
+    assert len(writes) == 2
+
+
+def test_nothing_to_change_writes_nothing(marks, writes):
+    marks.set_favourite([BEAT], False)
+    marks.set_tag([BEAT], "sad", False)
+    marks.set_tag([BEAT], "  ", True)
+    assert writes == []
+
+
+def test_failed_save_changes_none_of_several_beats(marks, monkeypatch):
+    marks.set_tag([BEAT], "sad", True)
+    monkeypatch.setattr("core.marks.os.replace", lambda *_: (_ for _ in ()).throw(PermissionError("locked")))
+    for change in (lambda: marks.set_favourite([BEAT, OTHER], True), lambda: marks.set_tag([BEAT, OTHER], "new", True)):
+        with pytest.raises(MarksError, match="cannot be saved"):
+            change()
+    assert [marks.get(beat) for beat in (BEAT, OTHER)] == [Mark(False, ("sad",)), Mark()]

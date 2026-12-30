@@ -1,5 +1,6 @@
 import json
 import os
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -119,29 +120,51 @@ class Marks:
         return [spellings[tag] for tag in sorted(spellings)]
 
     def toggle_favourite(self, beat: Beat) -> None:
-        mark = self.get(beat)
-        self._save(beat, replace(mark, favourite=not mark.favourite))
+        self.set_favourite([beat], not self.get(beat).favourite)
+
+    def set_favourite(self, beats: list[Beat], favourite: bool) -> None:
+        self._change(beats, lambda mark: replace(mark, favourite=favourite))
 
     def add_tag(self, beat: Beat, tag: str) -> None:
-        if " ".join(tag.split()).casefold() not in (known.casefold() for known in self.get(beat).tags):
-            self.toggle_tag(beat, tag)
+        self.set_tag([beat], tag, True)
 
     def toggle_tag(self, beat: Beat, tag: str) -> None:
+        self.set_tag([beat], tag, not self.has_tag(beat, tag))
+
+    def has_tag(self, beat: Beat, tag: str) -> bool:
+        return " ".join(tag.split()).casefold() in (known.casefold() for known in self.get(beat).tags)
+
+    def set_tag(self, beats: list[Beat], tag: str, wanted: bool) -> None:
         tag = " ".join(tag.split())
         if not tag:
             return
-        mark = self.get(beat)
-        tags = [known for known in mark.tags if known.casefold() != tag.casefold()]
-        if len(tags) == len(mark.tags):
-            tags.append(next((known for known in self.tags() if known.casefold() == tag.casefold()), tag))
-        self._save(beat, replace(mark, tags=tuple(sorted(tags, key=str.casefold))))
+        tag = next((known for known in self.tags() if known.casefold() == tag.casefold()), tag)
 
-    def _save(self, beat: Beat, mark: Mark) -> None:
+        def change(mark: Mark) -> Mark:
+            tags = [known for known in mark.tags if known.casefold() != tag.casefold()]
+            if wanted:
+                if len(tags) < len(mark.tags):
+                    return mark  # it keeps the spelling it has
+                tags.append(tag)
+            return replace(mark, tags=tuple(sorted(tags, key=str.casefold)))
+
+        self._change(beats, change)
+
+    def _change(self, beats: list[Beat], change: Callable[[Mark], Mark]) -> None:
+        """Saves everything at once, so that either all beats are changed or none."""
+        marks, changed = dict(self._marks), False
+        for key, before in {group_key(beat): self.get(beat) for beat in beats}.items():
+            mark = change(before)
+            if mark == before:
+                continue
+            changed = True
+            marks[key] = replace(mark, spellings=CURRENT_SPELLINGS)
+            if mark == Mark():
+                del marks[key]
+        if not changed:
+            return
         if self._problem:
             raise MarksError(self._problem)  # saving would destroy what is still in the file
-        marks = {**self._marks, group_key(beat): replace(mark, spellings=CURRENT_SPELLINGS)}
-        if mark == Mark():
-            del marks[group_key(beat)]
         _write(self.path, marks)
         self._marks = marks
 

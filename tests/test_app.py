@@ -1881,3 +1881,111 @@ def test_keys_reach_the_list_after_a_ctrl_click(app):
     ctrl_click(app, app.tree.get_children()[1])
     assert str(app.window.tk.call("focus")) == str(app.tree)
     assert selected(app) == [GEHT]
+
+
+def tags(app):
+    return [app.tree.set(row, "tags") for row in app.tree.get_children()]
+
+
+def labels(menu):
+    return [menu.entrycget(index, "label")[0] for index in range(menu.index("end"))]
+
+
+@pytest.fixture
+def menus(monkeypatch):
+    """The menus that were opened, without waiting for a click."""
+    shown = []
+    monkeypatch.setattr(tk.Menu, "tk_popup", lambda menu, x, y: shown.append(menu))
+    return shown
+
+
+def right_click(app, row):
+    app.window.update()
+    x, y, _, height = app.tree.bbox(row, "name")
+    app.tree.event_generate("<Button-3>", x=x + 5, y=y + height // 2)
+    app.window.update()
+
+
+def test_f_gives_all_selected_beats_a_star_and_then_removes_all(app):
+    first, _, third = app.tree.get_children()
+    app.toggle_favourite(app.rows[third])
+    click(app, first, "name")
+    ctrl_click(app, third)
+    press(app, "<f>")
+    assert stars(app) == ["★", "☆", "★"]
+    press(app, "<f>")
+    assert stars(app) == ["☆", "☆", "☆"]
+
+
+def test_f_on_two_versions_of_one_beat_counts_once(app, versions):
+    app.tree.item(versions, open=True)
+    click(app, versions, "name")
+    ctrl_click(app, app.tree.get_children(versions)[0])
+    press(app, "<f>")
+    assert stars(app)[0] == "★"
+
+
+def test_stars_of_several_beats_are_remembered_with_all_their_files(app):
+    for beat in app.rows.values():
+        beat.path.write_bytes(beat.name.encode())
+    press(app, "<Control-a>")
+    press(app, "<f>")
+    wait(app, lambda: sorted(known_files(app)) == [f"{name}.mp3" for name in (GAMEBOY, GEHT, LOS)])
+
+
+def test_click_on_a_star_in_a_selection_changes_only_that_beat(app):
+    press(app, "<Control-a>")
+    click(app, app.tree.get_children()[1], "star")
+    assert stars(app) == ["☆", "★", "☆"] and len(selected(app)) == 3
+
+
+def test_failed_save_leaves_all_selected_beats_unchanged(app, errors, monkeypatch):
+    monkeypatch.setattr("core.marks.os.replace", lambda *_: (_ for _ in ()).throw(PermissionError("locked")))
+    press(app, "<Control-a>")
+    press(app, "<f>")
+    assert stars(app) == ["☆", "☆", "☆"] and len(errors) == 1
+
+
+def test_tag_menu_for_several_beats_shows_which_of_them_have_a_tag(app, menus):
+    tag_beats(app, "all", "all", "some")
+    tag_beats(app, None, "some")
+    first, second, _ = app.tree.get_children()
+    app.marks.add_tag(app.beats[-1], "zero")
+    click(app, first, "name")
+    ctrl_click(app, second)
+    press(app, "<t>")
+    assert labels(menus[-1]) == ["✓", "–", app_module.NOT_USED]
+
+
+def test_click_in_the_tag_menu_changes_all_selected_beats(app, menus):
+    tag_beats(app, "sad")
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    right_click(app, second)
+    menus[-1].invoke(0)
+    assert tags(app) == ["sad", "sad", ""]
+    right_click(app, first)
+    menus[-1].invoke(0)
+    assert tags(app) == ["", "", ""]
+
+
+def test_new_tag_goes_to_all_selected_beats_in_the_known_spelling(app, menus, monkeypatch):
+    tag_beats(app, None, None, "Sad")
+    monkeypatch.setattr(app_module, "ask_tag", lambda _: "sad")
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    press(app, "<t>")
+    menus[-1].invoke("end")
+    assert tags(app) == ["Sad", "Sad", "Sad"]
+
+
+def test_right_click_on_another_beat_changes_only_that_beat(app, menus):
+    tag_beats(app, "sad")
+    first, second, third = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    right_click(app, third)
+    menus[-1].invoke(0)
+    assert tags(app) == ["sad", "", "sad"] and selected(app) == [GAMEBOY, GEHT]

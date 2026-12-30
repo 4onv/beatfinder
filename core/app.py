@@ -530,11 +530,12 @@ class App:
         return STAR if mark.favourite else NO_STAR, ", ".join(mark.tags)
 
     def toggle_favourite(self, beat: Beat | None = None) -> None:
-        beat = beat or self.selected_beat()
-        if beat:
-            self._mark(beat, lambda: self.marks.toggle_favourite(beat))
+        beats = [beat] if beat else self.selected_beats()
+        if beats:
+            favourite = not all(self.marks.get(beat).favourite for beat in beats)
+            self._mark(beats, lambda: self.marks.set_favourite(beats, favourite))
 
-    def _mark(self, marked: Beat, change: Callable[[], None]) -> None:
+    def _mark(self, marked: list[Beat], change: Callable[[], None]) -> None:
         """Updates the rows in place. Building the list again would scroll and remove rows the filter no longer matches."""
         try:
             change()
@@ -546,7 +547,8 @@ class App:
             self.tree.set(row, "star", star)
             self.tree.set(row, "tags", tags)
         self._update_tag_filter()
-        self._remember_files([beat for beat in self.beats if group_key(beat) == group_key(marked)])
+        keys = {group_key(beat) for beat in marked}
+        self._remember_files([beat for beat in self.beats if group_key(beat) in keys])
 
     def _update_tag_filter(self) -> None:
         tags = self.marks.tags()
@@ -590,26 +592,34 @@ class App:
             font=load_theme(self.window).body,
         )
 
-    def tag_menu(self, beat: Beat) -> tk.Menu:
+    def tag_menu(self, *beats: Beat) -> tk.Menu:
+        beats = list(beats)
         menu = self._new_menu()
-        used = {tag.casefold() for tag in self.marks.get(beat).tags}
         for tag in self.marks.tags():
+            tagged = [self.marks.has_tag(beat, tag) for beat in beats]
+            wanted = not all(tagged)
             menu.add_command(
-                label=f"{'✓' if tag.casefold() in used else NOT_USED} {tag}",
-                command=lambda tag=tag: self._mark(beat, lambda: self.marks.toggle_tag(beat, tag)),
+                label=f"{NOT_USED if not any(tagged) else '–' if wanted else '✓'} {tag}",
+                command=lambda tag=tag, wanted=wanted: self._mark(
+                    beats, lambda: self.marks.set_tag(beats, tag, wanted)),
             )
-        menu.add_command(label=f"{NOT_USED} {NEW_TAG}", command=lambda: self._add_new_tag(beat))
+        menu.add_command(label=f"{NOT_USED} {NEW_TAG}", command=lambda: self._add_new_tag(beats))
         return menu
 
-    def _add_new_tag(self, beat: Beat) -> None:
+    def _add_new_tag(self, beats: list[Beat]) -> None:
         tag = ask_tag(self.window)
         if tag and " ".join(tag.split()).casefold() == ALL_TAGS.casefold():
             self._show_error(TAG_NAME_TAKEN)
         elif tag:
-            self._mark(beat, lambda: self.marks.add_tag(beat, tag))
+            self._mark(beats, lambda: self.marks.set_tag(beats, tag, True))
 
     def _popup(self, beat: Beat, x: int, y: int) -> None:
-        self._show_menu(self.tag_menu(beat), x, y)
+        self._show_menu(self.tag_menu(*self._with_selection(beat)), x, y)
+
+    def _with_selection(self, beat: Beat) -> list[Beat]:
+        """What an action on this beat applies to: all selected beats if it is one of them, otherwise only this one."""
+        selected = self.selected_beats()
+        return selected if beat in selected else [beat]
 
     def _show_menu(self, menu: tk.Menu, x: int, y: int) -> None:
         if self.menu:
