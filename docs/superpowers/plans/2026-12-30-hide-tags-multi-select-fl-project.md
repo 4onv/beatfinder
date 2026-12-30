@@ -175,9 +175,9 @@ Files: `core/marks.py`, `core/app.py`, `tests/test_marks.py`, `tests/test_app.py
 
 Files: `core/clipboard.py`, `core/dragging.py`, `core/app.py` and their tests
 
-- [ ] **Tests:** `file_list` with several paths · Ctrl+C copies all in list order · dragging a selected beat drags all and keeps the selection · dragging another beat drags only that one · pressing and releasing without moving reduces the selection to that beat · double-click on a selected beat opens Explorer once · one missing file: nothing is copied, one message with its name.
-- [ ] **Clipboard:** `file_list` takes several paths. Every path ends with `\0`, the whole list with one more `\0`. Rename `copy_file` to `copy_files`.
-- [ ] **Dragging:** the beats are usually in different folders. The current way through `IShellItem` only works for one file. For several, use `IShellItemArray`:
+- [x] **Tests:** `file_list` with several paths · Ctrl+C copies all in list order · dragging a selected beat drags all and keeps the selection · dragging another beat drags only that one · pressing and releasing without moving reduces the selection to that beat · double-click on a selected beat opens Explorer once · one missing file: nothing is copied, one message with its name.
+- [x] **Clipboard:** `file_list` takes several paths. Every path ends with `\0`, the whole list with one more `\0`. Rename `copy_file` to `copy_files`.
+- [x] **Dragging:** the beats are usually in different folders. The current way through `IShellItem` only works for one file. For several, use `IShellItemArray`:
   1. `SHParseDisplayName` for each path gives an ID list.
   2. `SHCreateShellItemArrayFromIDLists` turns them into one array.
   3. `BindToHandler` with the existing `AS_DATA_OBJECT` (`BHID_DataObject`) gives the data object. It is in slot 3 here as well. Do **not** use `BHID_SFUIObject`, which only allows files from a single folder ([Microsoft](https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemarray-bindtohandler)).
@@ -185,8 +185,8 @@ Files: `core/clipboard.py`, `core/dragging.py`, `core/app.py` and their tests
   5. Free every ID list with `CoTaskMemFree` and release both objects, also after an error.
 
   Use this way for a single file too, so there is only one. Rename `drag_file` to `drag_files`.
-- [ ] Set `argtypes` for every new Windows function, otherwise 64-bit pointers are cut off.
-- [ ] Commit.
+- [x] Set `argtypes` for every new Windows function, otherwise 64-bit pointers are cut off.
+- [x] Commit.
 
 ### Task 6: Save as ZIP
 

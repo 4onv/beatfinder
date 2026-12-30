@@ -78,14 +78,14 @@ def opened(monkeypatch):
 @pytest.fixture
 def copied(monkeypatch):
     paths = []
-    monkeypatch.setattr(app_module, "copy_file", lambda path, window: paths.append(path.stem))
+    monkeypatch.setattr(app_module, "copy_files", lambda files, window: paths.extend(path.stem for path in files))
     return paths
 
 
 @pytest.fixture
 def dragged(monkeypatch):
     paths = []
-    monkeypatch.setattr(app_module, "drag_file", lambda path, window: paths.append(path.stem))
+    monkeypatch.setattr(app_module, "drag_files", lambda files, window: paths.extend(path.stem for path in files))
     return paths
 
 
@@ -480,10 +480,10 @@ def test_ctrl_c_on_a_missing_file_shows_an_error(app, stick, copied, errors):
 
 
 def test_blocked_clipboard_shows_an_error(app, monkeypatch, errors):
-    def blocked(path, window):
+    def blocked(files, window):
         raise OSError(0, "Access denied")
 
-    monkeypatch.setattr(app_module, "copy_file", blocked)
+    monkeypatch.setattr(app_module, "copy_files", blocked)
     press(app, "<Home>")
     press(app, "<Control-c>")
     assert errors == ["The beat could not be copied:\nAccess denied"]
@@ -546,10 +546,10 @@ def test_dragging_a_missing_file_shows_an_error(app, stick, dragged, errors):
 
 
 def test_failed_drag_shows_an_error(app, monkeypatch, errors):
-    def failing(path, window):
+    def failing(files, window):
         raise OSError(0, "Access denied")
 
-    monkeypatch.setattr(app_module, "drag_file", failing)
+    monkeypatch.setattr(app_module, "drag_files", failing)
     drag(app, app.tree.get_children()[0], "name")
     assert errors == ["The beat could not be dragged:\nAccess denied"]
 
@@ -1989,3 +1989,84 @@ def test_right_click_on_another_beat_changes_only_that_beat(app, menus):
     right_click(app, third)
     menus[-1].invoke(0)
     assert tags(app) == ["sad", "", "sad"] and selected(app) == [GAMEBOY, GEHT]
+
+
+def test_ctrl_c_copies_all_selected_beats_in_the_order_of_the_list(app, copied):
+    first, _, third = app.tree.get_children()
+    click(app, third, "name")
+    ctrl_click(app, first)
+    press(app, "<Control-c>")
+    assert copied == [GAMEBOY, LOS]
+
+
+def test_dragging_a_selected_beat_drags_all_and_keeps_the_selection(app, dragged):
+    first, second, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, third)
+    drag(app, third, "bpm")
+    assert dragged == selected(app) == [GAMEBOY, LOS]
+    assert app.preview.played == [GAMEBOY]
+    app.tree.event_generate("<ButtonRelease-1>", x=5, y=5)  # a late release changes nothing either
+    app.window.update()
+    assert selected(app) == [GAMEBOY, LOS]
+
+
+def test_dragging_another_beat_drags_only_that_one(app, dragged):
+    first, second, third = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    drag(app, third, "name")
+    assert dragged == [LOS]
+
+
+def test_pressing_on_a_selected_beat_reduces_the_selection_only_on_release(app, dragged):
+    press(app, "<Control-a>")
+    focus(app, app.name_entry)
+    x, y, _, height = app.tree.bbox(app.tree.get_children()[1], "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x + 5, y=y + height // 2)
+    app.window.update()
+    assert len(selected(app)) == 3
+    app.tree.event_generate("<B1-Motion>", x=x + 6, y=y + height // 2)  # only a shaky click
+    app.tree.event_generate("<ButtonRelease-1>", x=x + 6, y=y + height // 2)
+    app.window.update()
+    assert selected(app) == [GEHT] and dragged == []
+    assert str(app.window.tk.call("focus")) == str(app.tree)
+
+
+def test_plain_click_on_a_selected_beat_switches_the_music(app):
+    first, second, _ = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, second)
+    click(app, second, "bpm")
+    assert selected(app) == [GEHT] and app.preview.played == [GAMEBOY, GEHT]
+
+
+def test_double_click_on_a_selected_beat_opens_explorer_once(app, opened):
+    press(app, "<Control-a>")
+    row = app.tree.get_children()[1]
+    click(app, row, "name")
+    click(app, row, "name")
+    assert opened == [GEHT] and selected(app) == [GEHT]
+
+
+@pytest.mark.parametrize("action", ["copy", "drag"])
+def test_one_missing_file_stops_the_whole_selection(app, stick, copied, dragged, errors, action):
+    missing = stick / "Beats" / GEHT / f"{GEHT}.mp3"
+    missing.unlink()
+    press(app, "<Control-a>")
+    if action == "copy":
+        press(app, "<Control-c>")
+    else:
+        drag(app, app.tree.get_children()[0], "name")
+    assert copied == dragged == []
+    assert errors == [f"The file is no longer there:\n{missing}"]
+
+
+def test_several_missing_files_are_named_in_one_message(app, stick, copied, errors):
+    for name in (GAMEBOY, GEHT):
+        (stick / "Beats" / name / f"{name}.mp3").unlink()
+    press(app, "<Control-a>")
+    press(app, "<Control-c>")
+    assert copied == [] and len(errors) == 1
+    assert errors[0].startswith("These files are no longer there:\n")
+    assert GAMEBOY in errors[0] and GEHT in errors[0] and LOS not in errors[0]

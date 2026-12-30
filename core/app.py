@@ -9,10 +9,10 @@ from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from core.clipboard import copy_file
+from core.clipboard import copy_files
 from core.config import Config, ConfigError, load_config, remember_beats_folder
 from core.dialogs import ask_tag
-from core.dragging import drag_file
+from core.dragging import drag_files
 from core.explorer import show_in_explorer
 from core.fingerprint import KnownFile
 from core.groups import Group, group_beats, group_key, sort_groups
@@ -67,6 +67,13 @@ def describe_error(error: Exception) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+def shorten(paths: list[Path]) -> str:
+    lines = [str(path) for path in paths[:MOST_FOLDERS_SHOWN]]
+    if others := len(paths) - len(lines):
+        lines.append(f"and {others} more")
+    return "\n".join(lines)
+
+
 def format_date(modified: float) -> str:
     try:
         return date.fromtimestamp(modified).isoformat() if modified else ""
@@ -98,6 +105,7 @@ class App:
         self.kept: Beat | None = None  # stopped while a search hid it, stays in the player
         self.dragged_to: float | None = None
         self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
+        self.clicked_in_selection = ""  # this row alone is selected on release, unless the selection is dragged
         self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
         self.scanning = False
         self.search_job: str | None = None
@@ -416,12 +424,9 @@ class App:
         return f"{count(len(self.unreadable_folders), 'folder', 'folders')} could not be read"
 
     def show_unreadable_folders(self) -> None:
-        lines = [str(folder) for folder in self.unreadable_folders[:MOST_FOLDERS_SHOWN]]
-        others = len(self.unreadable_folders) - len(lines)
-        if others:
-            lines.append(f"and {others} more")
         messagebox.showwarning(
-            TITLE, "Beats in these folders are missing from the list:\n\n" + "\n".join(lines), parent=self.window)
+            TITLE, f"Beats in these folders are missing from the list:\n\n{shorten(self.unreadable_folders)}",
+            parent=self.window)
 
     def choose_folder(self) -> None:
         chosen = filedialog.askdirectory(
@@ -820,7 +825,7 @@ class App:
         if not beat:
             return
         self.stop()
-        if self._is_there(beat):
+        if self._are_there([beat]):
             show_in_explorer(beat.path)
 
     def open_project(self) -> None:
@@ -844,22 +849,27 @@ class App:
     def _is_alone(self, beat: Beat) -> bool:
         return self.beats_in.get(beat.path.parent) == {group_key(beat)}
 
-    def copy_beat(self) -> None:
-        beat = self._current_beat()
-        if not beat or not self._is_there(beat):
+    def copy_beats(self) -> None:
+        current = self._current_beat()
+        beats = self.selected_beats() or ([current] if current else [])
+        if not beats or not self._are_there(beats):
             return
         try:
-            copy_file(beat.path, self.window.winfo_id())
+            copy_files([beat.path for beat in beats], self.window.winfo_id())
         except OSError as error:
-            self._show_error(f"The beat could not be copied:\n{describe_error(error)}")
+            self._show_error(f"The {self._beat_or_beats(beats)} could not be copied:\n{describe_error(error)}")
 
-    def drag_beat(self, beat: Beat) -> None:
-        if not self._is_there(beat):
+    def drag_beats(self, beats: list[Beat]) -> None:
+        if not self._are_there(beats):
             return
         try:
-            drag_file(beat.path, self.window.winfo_id())
+            drag_files([beat.path for beat in beats], self.window.winfo_id())
         except OSError as error:
-            self._show_error(f"The beat could not be dragged:\n{describe_error(error)}")
+            self._show_error(f"The {self._beat_or_beats(beats)} could not be dragged:\n{describe_error(error)}")
+
+    @staticmethod
+    def _beat_or_beats(beats: list[Beat]) -> str:
+        return "beat" if len(beats) == 1 else "beats"
 
     def _player_beat(self) -> Beat | None:
         return self.playing or self.selected_beat() or self.kept
@@ -867,11 +877,13 @@ class App:
     def _current_beat(self) -> Beat | None:
         return self.selected_beat() or self.playing or self.kept  # a search can hide the playing beat
 
-    def _is_there(self, beat: Beat) -> bool:
-        if beat.path.exists():
-            return True
-        self._show_error(f"The file is no longer there:\n{beat.path}")
-        return False
+    def _are_there(self, beats: list[Beat]) -> bool:
+        """An incomplete selection should never go out unnoticed, so one missing file stops all of them."""
+        missing = [beat.path for beat in beats if not beat.path.exists()]
+        if missing:
+            title = "The file is" if len(missing) == 1 else "These files are"
+            self._show_error(f"{title} no longer there:\n{shorten(missing)}")
+        return not missing
 
     def close(self) -> None:
         self.preview.close()
@@ -909,7 +921,7 @@ class App:
 
     def _on_copy(self, event: tk.Event) -> None:
         if event.widget.winfo_class() != "TEntry":  # there it copies the selected text
-            self.copy_beat()
+            self.copy_beats()
 
     def _on_select_all(self, event: tk.Event) -> None:
         if event.widget.winfo_class() == "TEntry":
@@ -962,8 +974,14 @@ class App:
         self.pressed = (self.rows[row], event.x, event.y) if row and not handled else None
         if self.pressed:
             self.keeps_playing = self._adds_to_selection(event)
+            selection = self.tree.selection()
             if self.keeps_playing:
                 self.tree.focus_set()  # Tk only does this for a plain click
+            elif len(selection) > 1 and row in selection:
+                # Tk would select only this row at once, and there would be nothing left to drag.
+                self.clicked_in_selection = row
+                self.tree.focus_set()
+                return "break"
         return handled
 
     @staticmethod
@@ -976,10 +994,14 @@ class App:
         beat, x, y = self.pressed
         if max(abs(event.x - x), abs(event.y - y)) >= self.line // 3:  # less is only a shaky click
             self.pressed = None
-            self.drag_beat(beat)
+            self.clicked_in_selection = ""
+            self.drag_beats(self._with_selection(beat))
 
     def _on_release(self, _) -> None:
         self.pressed = None
+        row, self.clicked_in_selection = self.clicked_in_selection, ""
+        if row in self.rows:  # a scan can have built the list again since the press
+            self._select(row)
 
     def _on_right_click(self, event: tk.Event) -> None:
         row, _ = self._cell(event)
