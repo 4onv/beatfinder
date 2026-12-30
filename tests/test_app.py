@@ -1,7 +1,10 @@
 import json
 import os
+import threading
 import time
 import tkinter as tk
+import zipfile
+from datetime import date
 
 import pytest
 
@@ -2070,3 +2073,127 @@ def test_several_missing_files_are_named_in_one_message(app, stick, copied, erro
     assert copied == [] and len(errors) == 1
     assert errors[0].startswith("These files are no longer there:\n")
     assert GAMEBOY in errors[0] and GEHT in errors[0] and LOS not in errors[0]
+
+
+@pytest.fixture
+def save_as(monkeypatch, tmp_path):
+    """Chooses this file in the save dialog and collects what the dialog was opened with."""
+    asked = []
+
+    def choose(name):
+        path = str(tmp_path / name).replace("\\", "/") if name else ""
+        monkeypatch.setattr(app_module.filedialog, "asksaveasfilename", lambda **options: asked.append(options) or path)
+        return asked
+
+    return choose
+
+
+@pytest.fixture
+def held_zip(monkeypatch):
+    """Holds back the writing until the event is set."""
+    release, save = threading.Event(), app_module.save_package
+    monkeypatch.setattr(app_module, "save_package", lambda *arguments: (release.wait(5), save(*arguments)))
+    yield release
+    release.set()
+
+
+def saved(app):
+    wait(app, lambda: not app.saving)
+
+
+def test_zip_of_the_selected_beats_is_saved_and_shown(app, tmp_path, save_as, opened):
+    asked = save_as("Juli.zip")
+    first, _, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, third)
+    app.zip_button.invoke()
+    saved(app)
+    assert zipfile.ZipFile(tmp_path / "Juli.zip").namelist() == [f"{GAMEBOY}.mp3", f"{LOS}.mp3"]
+    assert opened == ["Juli"] and app.preview.is_playing
+    assert asked[0]["initialfile"] == f"Beats {date.today().isoformat()}.zip"
+
+
+def test_zip_button_appears_with_two_selected_beats(app):
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    assert app.zip_button.winfo_manager() == ""
+    ctrl_click(app, second)
+    assert app.zip_button.winfo_manager() == "grid" and app.zip_button.instate(["!disabled"])
+
+
+def test_zip_button_is_greyed_out_while_saving_and_the_window_stays_usable(app, save_as, held_zip, opened):
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert app.zip_button.instate(["disabled"]) and app.selected_count["text"] == "Saving 3 beats…"
+    find(app, "gameboy")  # fewer selected beats do not hide what is going on
+    assert app.zip_button.winfo_manager() == "grid" and app.selected_count["text"] == "Saving 3 beats…"
+    assert opened == []
+    held_zip.set()
+    saved(app)
+    assert opened == ["x"] and app.zip_button.winfo_manager() == ""
+
+
+def test_cancelling_the_save_dialog_does_nothing(app, tmp_path, save_as, opened):
+    save_as("")
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert not app.saving and opened == [] and list(tmp_path.glob("*.zip*")) == []
+
+
+def test_missing_file_is_named_before_the_save_dialog(app, stick, save_as, errors):
+    asked = save_as("x.zip")
+    (stick / "Beats" / GEHT / f"{GEHT}.mp3").unlink()
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert asked == [] and not app.saving and len(errors) == 1 and GEHT in errors[0]
+
+
+def test_failed_zip_shows_an_error_and_can_be_tried_again(app, save_as, errors, opened, monkeypatch):
+    save_as("x.zip")
+
+    def failing(target, files):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(app_module, "save_package", failing)
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    saved(app)
+    assert errors == ["The ZIP could not be saved:\nNo space left on device"] and opened == []
+    assert app.zip_button.instate(["!disabled"]) and app.selected_count["text"] == "3 selected"
+
+
+def test_zip_never_replaces_a_file_that_is_no_zip(app, stick, save_as, errors):
+    beat = stick / "Beats" / LOS / f"{LOS}.mp3"
+    beat.write_bytes(b"beat")
+    save_as(beat.relative_to(stick))
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    assert not app.saving and beat.read_bytes() == b"beat"
+    assert errors == ["The name has to end in .zip."]
+
+
+def test_zip_is_finished_even_if_the_window_is_closed(app, tmp_path, save_as, held_zip):
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    before = set(threading.enumerate())
+    app.zip_button.invoke()
+    writer, = set(threading.enumerate()) - before
+    app.close()
+    assert writer.daemon is False  # Python waits for it before the program ends
+    held_zip.set()
+    writer.join(5)
+    assert len(zipfile.ZipFile(tmp_path / "x.zip").namelist()) == 3
+
+
+@pytest.mark.parametrize("saving", [False, True])
+def test_footer_fits_into_the_smallest_window(app, save_as, held_zip, saving):
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    if saving:
+        app.zip_button.invoke()
+    app.status.set("1234 matches · 2345 files")
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    footer = app.zip_button.master
+    assert footer.winfo_reqwidth() <= footer.winfo_width()

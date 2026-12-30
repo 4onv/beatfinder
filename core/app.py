@@ -18,6 +18,7 @@ from core.fingerprint import KnownFile
 from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
 from core.marks import FileCheck, Marks, MarksError
+from core.package import save_package
 from core.parser import KEYS
 from core.preview import Preview, PreviewError
 from core.project import belonging, newest_project, start_project
@@ -108,6 +109,8 @@ class App:
         self.clicked_in_selection = ""  # this row alone is selected on release, unless the selection is dragged
         self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
         self.scanning = False
+        self.saving = 0  # how many beats are being written into a ZIP
+        self.zip_results: queue.Queue[Exception | None] = queue.Queue()
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
         self.hidden_tags: frozenset[str] = frozenset()  # in casefold
@@ -181,11 +184,13 @@ class App:
         self.result_count = ttk.Label(footer, textvariable=self.status, style="Muted.TLabel")
         self.result_count.grid(row=0, column=0, sticky="w")
         self.selected_count = ttk.Label(footer, style="Muted.TLabel")
-        self.selected_count.grid(row=0, column=1, padx=(0, line))
+        self.selected_count.grid(row=0, column=1, padx=(line // 2, line // 2))
+        self.zip_button = ttk.Button(footer, text="Save as ZIP…", command=self.save_zip)
+        self.zip_button.grid(row=0, column=2, padx=(0, line))
         self.folder_setting = ttk.Button(footer, text="Beat folder…", command=self.choose_folder)
-        self.folder_setting.grid(row=0, column=2, padx=(0, line // 2))
+        self.folder_setting.grid(row=0, column=3, padx=(0, line // 2))
         self.rescan_button = ttk.Button(footer, text="Rescan", command=self.rescan)
-        self.rescan_button.grid(row=0, column=3)
+        self.rescan_button.grid(row=0, column=4)
 
         self._build_player(line, side).grid(row=4, column=0, sticky="ew")
         self._show_hint(True)
@@ -705,11 +710,14 @@ class App:
 
     def _show_selected_count(self) -> None:
         number = len(self.tree.selection())
-        if number > 1:
-            self.selected_count.configure(text=f"{number} selected")
-            self.selected_count.grid()
-        else:
-            self.selected_count.grid_remove()
+        text = f"Saving {count(self.saving, 'beat', 'beats')}…" if self.saving else f"{number} selected"
+        self.selected_count.configure(text=text)
+        self.zip_button.state(["disabled" if self.saving else "!disabled"])
+        for widget in (self.selected_count, self.zip_button):
+            if self.saving or number > 1:
+                widget.grid()
+            else:
+                widget.grid_remove()
 
     def _update_progress(self) -> None:
         duration = self.preview.duration if self.playing else 0
@@ -866,6 +874,46 @@ class App:
             drag_files([beat.path for beat in beats], self.window.winfo_id())
         except OSError as error:
             self._show_error(f"The {self._beat_or_beats(beats)} could not be dragged:\n{describe_error(error)}")
+
+    def save_zip(self) -> None:
+        files = [beat.path for beat in self.selected_beats()]
+        if self.saving or not files or not self._are_there(self.selected_beats()):
+            return
+        chosen = filedialog.asksaveasfilename(
+            parent=self.window, title="Save as ZIP", initialfile=f"Beats {date.today().isoformat()}.zip",
+            defaultextension=".zip", filetypes=[("ZIP", "*.zip")],
+        )
+        if not chosen:
+            return
+        target = Path(chosen)
+        if target.suffix.lower() != ".zip":
+            self._show_error("The name has to end in .zip.")  # it could be a beat, and that would be replaced
+            return
+
+        def write() -> None:
+            try:
+                save_package(target, files)
+                self.zip_results.put(None)
+            except Exception as error:  # without a result the button would stay greyed out
+                self.zip_results.put(error)
+
+        self.saving = len(files)
+        self._show_selected_count()
+        threading.Thread(target=write).start()  # no daemon, so that the ZIP is finished even if the window is closed
+        self.window.after(QUEUE_POLL_MS, lambda: self._collect_zip(target))
+
+    def _collect_zip(self, target: Path) -> None:
+        try:
+            error = self.zip_results.get_nowait()
+        except queue.Empty:
+            self.window.after(QUEUE_POLL_MS, lambda: self._collect_zip(target))
+            return
+        self.saving = 0
+        self._show_selected_count()
+        if error:
+            self._show_error(f"The ZIP could not be saved:\n{describe_error(error)}")
+        else:
+            show_in_explorer(target)
 
     @staticmethod
     def _beat_or_beats(beats: list[Beat]) -> str:

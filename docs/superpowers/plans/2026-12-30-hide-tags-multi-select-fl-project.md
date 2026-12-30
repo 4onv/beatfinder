@@ -192,10 +192,10 @@ Files: `core/clipboard.py`, `core/dragging.py`, `core/app.py` and their tests
 
 Files: new `core/package.py` and `tests/test_package.py`, plus `core/app.py`
 
-- [ ] **Tests:** the ZIP contains exactly the selected files without folders · umlauts in names survive · a file dated 1970 works (trap 10) · after an error, neither a half-finished file is left nor an existing ZIP changed · cancelling the dialog does nothing · the button is greyed out while saving · afterwards Explorer is asked to show the ZIP.
-- [ ] **Implement:** write to `<name>.zip.tmp`, then `os.replace`. Use `ZIP_STORED`: mp3 does not get smaller, and wav hardly does for the time it takes. File names cannot collide, because `remove_duplicates` lists every name only once.
-- [ ] Write in a separate thread and hand over the result through a queue, as the scan does. Not a daemon thread, so that a ZIP is finished even if the window is closed.
-- [ ] Commit.
+- [x] **Tests:** the ZIP contains exactly the selected files without folders · umlauts in names survive · a file dated 1970 works (trap 10) · after an error, neither a half-finished file is left nor an existing ZIP changed · cancelling the dialog does nothing · the button is greyed out while saving · afterwards Explorer is asked to show the ZIP.
+- [x] **Implement:** write to `<name>.zip.tmp`, then `os.replace`. Use `ZIP_STORED`: mp3 does not get smaller, and wav hardly does for the time it takes. File names cannot collide, because `remove_duplicates` lists every name only once.
+- [x] Write in a separate thread and hand over the result through a queue, as the scan does. Not a daemon thread, so that a ZIP is finished even if the window is closed.
+- [x] Commit.
 
 ### Task 7: Finish
 
