@@ -199,10 +199,10 @@ Files: new `core/package.py` and `tests/test_package.py`, plus `core/app.py`
 
 ### Task 7: Finish
 
-- [ ] **README:** `Hide tags` under *Searching*, a new section on selecting several beats and the ZIP, `Open FL project` with its folder rule, Ctrl+A in the key table. Correct the sentences that only mention one beat (Ctrl+C, dragging, `F`, `T`, `Clear`, `Random beat`).
-- [ ] All tests pass: `.venv\Scripts\python -m pytest`. Note that `test_autoplay_skips_the_versions_of_a_closed_group` can fail depending on the keyboard focus. This is already known.
-- [ ] `build_windows.bat` works, and `Beatfinder.exe` can write a ZIP. `Beatfinder.spec` leaves out some modules, so check this in the `.exe` itself.
-- [ ] Commit. Push only if the user asks for it.
+- [x] **README:** `Hide tags` under *Searching*, a new section on selecting several beats and the ZIP, `Open FL project` with its folder rule, Ctrl+A in the key table. Correct the sentences that only mention one beat (Ctrl+C, dragging, `F`, `T`, `Clear`, `Random beat`).
+- [x] All tests pass: `.venv\Scripts\python -m pytest`. Note that `test_autoplay_skips_the_versions_of_a_closed_group` can fail depending on the keyboard focus. This is already known.
+- [x] `build_windows.bat` works, and `Beatfinder.exe` can write a ZIP. `Beatfinder.spec` leaves out some modules, so check this in the `.exe` itself.
+- [x] Commit. Push only if the user asks for it.
 
 ---
 

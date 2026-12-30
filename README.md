@@ -24,11 +24,12 @@ Without a search, Beatfinder shows all beats, the last changed one first. Click 
 
 **Versions** of a beat share one row, led by the newest. `+2` means there are two more: click it to open or close the group. Files belong together if title, BPM and key are the same, such as `night drive 140bpm f#min`, `night drive 140bpm f#min_2` and `night drive v3 140bpm f#min`. Files with neither BPM nor key are never grouped.
 
-`Random beat` plays any beat from the current list.
+`Random beat` plays any beat from the current list. Beats with a hidden tag are never played, see [Searching](#searching).
 
 With `Autoplay` next to the volume, the next beat in the list plays when one ends, in the order you see. It continues after a random beat too.
 
 - Older versions are played only if their group is open.
+- If several beats are selected, they stay selected while the music moves on.
 - Files that cannot be played are skipped.
 - The preview stops after the last beat, or if a search has hidden the playing beat.
 - Autoplay is off each time Beatfinder starts.
@@ -57,7 +58,14 @@ These spellings of the key are understood, in upper or lower case:
 
 German note names such as `cis moll`, `es dur` or `h moll` are not understood. `b moll` and `b dur` do not count as a key either, because the German B is another note than the English one.
 
-The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields and these filters.
+The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields, these filters and the hidden tags.
+
+`Hide tags` next to them removes beats from the list, such as everything tagged `used` or `sold`. Click a tag in its menu to hide it, click it again to show its beats. The button always says how many tags are hidden.
+
+- One hidden tag is enough to hide a beat, with all its versions.
+- The tag chosen in `All tags` is shown even if it is hidden. Other hidden tags still count: `for Juli` with `used` hidden shows what is still free for Juli.
+- If you give a beat a hidden tag, it stays in the list until you search, sort or rescan, so you can undo a wrong click. `Random beat` skips it at once.
+- Beatfinder does not remember hidden tags after a restart.
 
 ## Stars and tags
 
@@ -72,6 +80,24 @@ They are stored in `marks.json`, next to `Beatfinder.exe` (or next to `main.py`)
 - A copy with another name gets no star or tags while the original is still there. If a beat is missing, for example because the stick is not plugged in, Beatfinder keeps its star and tags.
 - Beats marked with an older version of Beatfinder have to be found by one scan before you rename them.
 
+## Selecting several beats
+
+Click a beat, then add or remove others with Ctrl+click. Shift+click selects everything from the first beat to the one you click, and Ctrl+A selects all rows you can see. A closed group stands for its newest version. The music keeps playing meanwhile.
+
+- **Star and tags:** `F` gives all selected beats a star, or removes it if all of them have one. `T` or a right-click on one of them opens the tags for all: `✓` means that all have the tag, `–` that only some do. A click on `☆` or a right-click on another beat changes only that beat.
+- **Copy and drag:** Ctrl+C copies all selected files. Dragging one of them drags all.
+- **ZIP:** `Save as ZIP…` at the bottom puts the selected files into one ZIP, without folders. It appears as soon as two beats are selected. You can go on using Beatfinder meanwhile, and Explorer shows the ZIP when it is finished.
+
+If one of the files is no longer there, nothing is copied, dragged or saved, and Beatfinder names the missing files.
+
+A click without Ctrl or Shift selects one beat again. After a search, the selected beats that are still listed stay selected.
+
+## Opening the FL Studio project
+
+`Open FL project` at the bottom right opens the newest `.flp` in the folder of the beat. Subfolders and other folders do not count. If there is none, the button is greyed out. If you saved the first project of a beat after the last scan, click `Rescan`.
+
+If a folder contains different beats, only a project with the title of the beat counts, such as `Gameboy_2.flp` for `Gameboy 160bpm bmin.mp3`. If its name contains a BPM or key, they have to be the same too.
+
 ## Keys in the result list
 
 | Key | Effect |
@@ -79,15 +105,16 @@ They are stored in `marks.json`, next to `Beatfinder.exe` (or next to `main.py`)
 | Space | Play / stop |
 | Up / down | Change the beat, a running preview follows |
 | Right / left | Open / close the versions |
-| `F` | Set or remove the star |
-| `T` | Choose tags |
+| `F` | Set or remove the star of all selected beats |
+| `T` | Choose tags for all selected beats |
 | `R` | Play a random beat |
 | Enter or double-click | Show in Explorer |
-| Ctrl+C | Copy the file, to paste it with Ctrl+V into Explorer, Discord or a mail |
+| Ctrl+A | Select all rows you can see |
+| Ctrl+C | Copy the selected files, to paste them with Ctrl+V into Explorer, Discord or a mail |
 
-Up and down also work after you click a button or type in a search field, without clicking the list again. `Ctrl+C` copies the selected beat, for a closed group that is the newest version. In a search field it copies the selected text instead. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
+Up and down also work after you click a button or type in a search field, without clicking the list again. `Ctrl+C` copies the selected beats, for a closed group that is the newest version. In a search field, `Ctrl+C` and `Ctrl+A` copy and select the text instead. Space and Enter always mean one beat: if several are selected, the one you clicked first. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
 
-You can also drag a beat out of the list with the mouse and drop it into Explorer, Discord or another program. This always copies the file, your beat stays where it is.
+You can also drag the selected beats out of the list with the mouse and drop them into Explorer, Discord or another program. This always copies the files, your beats stay where they are. A beat that is not selected is dragged alone.
 
 The bar at the bottom shows how far the beat has played. Click it to jump to a position, or drag it.
 
