@@ -1651,3 +1651,233 @@ def test_project_of_a_playing_beat_can_be_opened_when_a_search_hides_it(app, sti
     find(app, "nothing like this")
     app.project_button.invoke()
     assert started == ["x.flp"]
+
+
+def click_with(app, modifier, row, column="name"):
+    app.window.update()
+    x, y, width, height = app.tree.bbox(row, column)
+    x, y = x + width // 2, y + height // 2
+    app.tree.event_generate(f"<{modifier}-ButtonPress-1>", x=x, y=y)
+    app.tree.event_generate(f"<{modifier}-ButtonRelease-1>", x=x, y=y)
+    app.window.update()
+
+
+def ctrl_click(app, row, column="name"):
+    click_with(app, "Control", row, column)
+
+
+def shift_click(app, row, column="name"):
+    click_with(app, "Shift", row, column)
+
+
+def selected(app):
+    return [beat.name for beat in app.selected_beats()]
+
+
+GAMEBOY, GEHT, LOS = "Gameboy 160bpm bmin", "was geht 140bpm gmin", "was los 140bpm gmin"
+
+
+def test_ctrl_click_adds_and_removes_a_beat(app):
+    first, second, third = app.tree.get_children()
+    click(app, third, "name")
+    ctrl_click(app, first)
+    assert selected(app) == [GAMEBOY, LOS]
+    ctrl_click(app, second)
+    assert selected(app) == [GAMEBOY, GEHT, LOS]
+    ctrl_click(app, first)
+    assert selected(app) == [GEHT, LOS]
+
+
+def test_quick_ctrl_clicks_on_one_beat_count_one_by_one(app, opened):
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    for expected in ([GAMEBOY, GEHT], [GAMEBOY], [GAMEBOY, GEHT], [GAMEBOY]):
+        ctrl_click(app, second)
+        assert selected(app) == expected
+    assert opened == []
+
+
+def test_quick_shift_clicks_open_nothing(app, opened):
+    first, _, third = app.tree.get_children()
+    click(app, first, "name")
+    for _ in range(3):
+        shift_click(app, third)
+    assert selected(app) == [GAMEBOY, GEHT, LOS] and opened == []
+
+
+def test_double_click_that_began_with_ctrl_opens_the_clicked_beat(app, opened):
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    ctrl_click(app, second)
+    click(app, second, "name")
+    assert opened == [GEHT] and selected(app) == [GEHT]
+
+
+def test_shift_click_over_a_closed_group_selects_only_its_newest_version(app, versions):
+    click(app, app.tree.get_children()[1], "name")
+    shift_click(app, versions)
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT]
+    click(app, versions, "bpm")
+    shift_click(app, app.tree.get_children()[2])
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT, LOS]
+
+
+def test_shift_click_over_an_open_group_selects_its_versions_too(app, versions):
+    app.tree.item(versions, open=True)
+    click(app, versions, "name")
+    shift_click(app, app.tree.get_children()[1])
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GAMEBOY, "Gameboy 160bpm bmin_2", GEHT]
+
+
+@pytest.mark.parametrize("key", ["<Control-a>", "<Control-A>"])
+def test_ctrl_a_selects_the_rows_you_can_see(app, versions, key):
+    press(app, key)
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT, LOS]
+    app.tree.item(versions, open=True)
+    press(app, key)
+    assert len(selected(app)) == 5
+
+
+def test_ctrl_a_works_after_clicking_a_button_and_then_keys_reach_the_list(app):
+    focus(app, app.rescan_button)
+    press_focused(app, "<Control-a>")
+    assert len(selected(app)) == 3
+    assert str(app.window.tk.call("focus")) == str(app.tree)
+
+
+def test_ctrl_a_in_the_name_field_selects_only_the_text(app):
+    find(app, "was")
+    focus(app, app.name_entry)
+    app.name_entry.selection_clear()
+    press_focused(app, "<Control-a>")
+    assert app.name_entry.selection_get() == "was"
+    assert selected(app) == []
+
+
+def test_player_keeps_showing_the_beat_that_was_clicked_first(app):
+    click(app, app.tree.get_children()[2], "name")
+    ctrl_click(app, app.tree.get_children()[0])
+    assert app.player_title.get() == LOS and app.selected_beat().name == LOS
+    ctrl_click(app, app.tree.get_children()[2])
+    assert app.player_title.get() == GAMEBOY
+
+
+def test_selecting_several_beats_does_not_switch_the_music(app):
+    first, second, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, second)
+    ctrl_click(app, first)  # leaves only another beat than the playing one
+    assert selected(app) == [GEHT]
+    shift_click(app, third)
+    press(app, "<Control-a>")
+    assert app.preview.played == [GAMEBOY] and app.preview.is_playing
+    assert app.player_title.get() == GAMEBOY
+
+
+def test_arrow_after_selecting_several_beats_switches_the_music_again(app):
+    first, second, _ = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, second)
+    press(app, "<Down>")
+    assert selected(app) == [GEHT] and app.preview.played == [GAMEBOY, GEHT]
+
+
+def test_plain_click_reduces_the_selection_to_one_beat(app):
+    press(app, "<Control-a>")
+    click(app, app.tree.get_children()[1], "name")
+    assert selected(app) == [GEHT]
+
+
+def test_autoplay_leaves_several_selected_beats_alone(autoplay):
+    first, second, third = autoplay.tree.get_children()
+    play_row(autoplay, first)
+    ctrl_click(autoplay, third)
+    end_beat(autoplay)
+    assert autoplay.preview.played == [GAMEBOY, GEHT]
+    assert selected(autoplay) == [GAMEBOY, LOS]
+    assert marked(autoplay) == [GEHT] and autoplay.player_title.get() == GEHT
+
+
+def test_player_buttons_refer_to_the_beat_shown_there(autoplay, opened, stick, started):
+    add_project(stick, GEHT, "playing.flp")
+    rescan(autoplay)
+    first, _, third = autoplay.tree.get_children()
+    for button, result in ((autoplay.folder_button, opened), (autoplay.project_button, started)):
+        play_row(autoplay, first)
+        ctrl_click(autoplay, third)
+        end_beat(autoplay)
+        assert autoplay.player_title.get() == GEHT
+        button.invoke()
+    assert opened == [GEHT] and started == ["playing.flp"]
+
+
+def test_random_beat_replaces_a_selection_of_several(app):
+    press(app, "<Control-a>")
+    app.play_random()
+    app.window.update()
+    assert selected(app) == app.preview.played and len(selected(app)) == 1
+
+
+def test_searching_and_sorting_keep_several_selected_beats(app):
+    first, _, third = app.tree.get_children()
+    play_row(app, first)
+    ctrl_click(app, third)
+    click_heading(app, "name")
+    click_heading(app, "name")
+    assert selected(app) == [LOS, GAMEBOY]
+    assert app.selected_beat().name == GAMEBOY
+    find(app, "was")
+    assert selected(app) == [LOS]
+    assert app.preview.played == [GAMEBOY]
+
+
+def test_selected_beat_that_becomes_an_older_version_stays_selected_and_visible(app, versions):
+    find(app, "bmin_2")
+    first = app.tree.get_children()[0]
+    click(app, first, "name")
+    app.name.set("")
+    settle(app)
+    ctrl_click(app, app.tree.get_children()[1])
+    click_heading(app, "name")
+    assert selected(app) == ["Gameboy 160bpm bmin_2", GEHT]
+
+
+def test_closing_a_group_keeps_the_other_selected_beats(app, versions):
+    click(app, versions, "versions")
+    click(app, app.tree.get_children(versions)[1], "name")
+    ctrl_click(app, app.tree.get_children()[1])
+    click(app, versions, "versions")
+    assert selected(app) == ["Gameboy 160bpm bmin_3", GEHT]
+    assert app.selected_beat().name == "Gameboy 160bpm bmin_3"
+
+
+def test_number_of_selected_beats_is_shown_from_two_on(app):
+    label = app.selected_count
+    first, second, _ = app.tree.get_children()
+    click(app, first, "name")
+    assert label.winfo_manager() == ""
+    ctrl_click(app, second)
+    assert label.winfo_manager() == "grid" and label["text"] == "2 selected"
+    press(app, "<Control-a>")
+    assert label["text"] == "3 selected"
+    find(app, "gameboy")
+    assert label.winfo_manager() == ""
+    press(app, "<Control-a>")
+    find(app, "nothing like this")
+    assert label.winfo_manager() == ""
+
+
+def test_t_opens_the_menu_at_the_beat_clicked_first(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(app, "_popup", lambda beat, x, y: shown.append(beat.name))
+    click(app, app.tree.get_children()[2], "name")
+    ctrl_click(app, app.tree.get_children()[0])
+    press(app, "<t>")
+    assert shown == [LOS]
+
+
+def test_keys_reach_the_list_after_a_ctrl_click(app):
+    focus(app, app.name_entry)
+    ctrl_click(app, app.tree.get_children()[1])
+    assert str(app.window.tk.call("focus")) == str(app.tree)
+    assert selected(app) == [GEHT]

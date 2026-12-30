@@ -157,10 +157,10 @@ Files: new `core/project.py` and `tests/test_project.py`, plus `core/scanner.py`
 
 Files: `core/app.py`, `tests/test_app.py`
 
-- [ ] **Tests:** Ctrl+click adds and removes · Shift+click over a closed group selects only its newest version · over an open group also the visible versions · Ctrl+A selects the visible rows, and in the name field only text · the player keeps showing the beat clicked first (trap 1) · Ctrl+click does not switch the music · autoplay leaves several selected beats alone · searching and sorting keep the selection · closing a group with a selected version selects its newest one and leaves the other beats selected · a plain click reduces to one beat · `2 selected` appears and disappears.
-- [ ] **Implement:** `selectmode="extended"`, plus a `selected_beats()` in list order. `selected_beat()` stays for everything that concerns one beat.
-- [ ] `_on_tag_key` opens the menu at the row of `selected_beat()`, not at `selection()[0]`.
-- [ ] Commit.
+- [x] **Tests:** Ctrl+click adds and removes · Shift+click over a closed group selects only its newest version · over an open group also the visible versions · Ctrl+A selects the visible rows, and in the name field only text · the player keeps showing the beat clicked first (trap 1) · Ctrl+click does not switch the music · autoplay leaves several selected beats alone · searching and sorting keep the selection · closing a group with a selected version selects its newest one and leaves the other beats selected · a plain click reduces to one beat · `2 selected` appears and disappears.
+- [x] **Implement:** `selectmode="extended"`, plus a `selected_beats()` in list order. `selected_beat()` stays for everything that concerns one beat.
+- [x] `_on_tag_key` opens the menu at the row of `selected_beat()`, not at `selection()[0]`.
+- [x] Commit.
 
 ### Task 4: Stars and tags for several beats
 

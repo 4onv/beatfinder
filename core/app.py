@@ -35,6 +35,7 @@ PREVIEW_POLL_MS = 100
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
 MOST_FOLDERS_SHOWN = 20  # a longer message would not fit on the screen
+SHIFT, CONTROL = 0x0001, 0x0004  # in event.state
 
 HINT_BPM = "Enter the BPM as a number, such as 140."
 ASK_FOLDER = "Where are your beats?\nChoose the folder or USB stick they are on."
@@ -97,6 +98,7 @@ class App:
         self.kept: Beat | None = None  # stopped while a search hid it, stays in the player
         self.dragged_to: float | None = None
         self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
+        self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
         self.scanning = False
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
@@ -132,6 +134,8 @@ class App:
             self._ignore_with_modifiers(window, key)
         for key in "cC":  # upper case is what Caps Lock sends
             window.bind(f"<Control-{key}>", self._on_copy)
+        for key in "aA":
+            window.bind(f"<Control-{key}>", self._on_select_all)
         window.bind("<<ComboboxSelected>>", self._on_choice)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
@@ -168,10 +172,12 @@ class App:
         footer.columnconfigure(0, weight=1)
         self.result_count = ttk.Label(footer, textvariable=self.status, style="Muted.TLabel")
         self.result_count.grid(row=0, column=0, sticky="w")
-        self.rescan_button = ttk.Button(footer, text="Rescan", command=self.rescan)
-        self.rescan_button.grid(row=0, column=2)
+        self.selected_count = ttk.Label(footer, style="Muted.TLabel")
+        self.selected_count.grid(row=0, column=1, padx=(0, line))
         self.folder_setting = ttk.Button(footer, text="Beat folder…", command=self.choose_folder)
-        self.folder_setting.grid(row=0, column=1, padx=(0, line // 2))
+        self.folder_setting.grid(row=0, column=2, padx=(0, line // 2))
+        self.rescan_button = ttk.Button(footer, text="Rescan", command=self.rescan)
+        self.rescan_button.grid(row=0, column=3)
 
         self._build_player(line, side).grid(row=4, column=0, sticky="ew")
         self._show_hint(True)
@@ -222,7 +228,7 @@ class App:
         table.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(
             table, columns=("name", "bpm", "key", "folder", "versions", "date", "star", "tags"), show="tree headings",
-            selectmode="browse", displaycolumns=("star", "name", "versions", "bpm", "key", "tags", "folder", "date"),
+            selectmode="extended", displaycolumns=("star", "name", "versions", "bpm", "key", "tags", "folder", "date"),
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
         for column, width, stretch in (
@@ -253,6 +259,7 @@ class App:
 
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.tree.bind("<FocusIn>", lambda _: self.window.after_idle(self._select_first))
+        self.tree.bind("<Key>", self._on_other_key)
         self.tree.bind("<space>", self._on_space)
         self.tree.bind("<Return>", self._on_return)
         for key in "fF":
@@ -296,7 +303,8 @@ class App:
             player, text="Open FL project", style="Player.TButton", command=self.open_project)
         self.project_button.grid(row=1, column=5, rowspan=2, padx=(0, line // 2))
         self.folder_button = ttk.Button(
-            player, text="Show in Explorer", style="Player.TButton", command=self.open_folder)
+            player, text="Show in Explorer", style="Player.TButton",
+            command=lambda: self.open_folder(self._player_beat()))
         self.folder_button.grid(row=1, column=6, rowspan=2)
         return player
 
@@ -483,7 +491,8 @@ class App:
             self.tree.heading(column, text=title + arrow)
 
     def _show_beats(self, groups: list[Group], status: str) -> None:
-        selected = self.selected_beat()
+        selected = {beat.path for beat in self.selected_beats()}
+        first = self.selected_beat()
         opened = {group_key(self.rows[row]) for row in self.tree.get_children() if self._is_open(row)}
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
@@ -495,10 +504,13 @@ class App:
                 self._insert(main, beat, VERSION_MARK, ("version", *stripe))
             if others and group_key(group.main) in opened:
                 self.tree.item(main, open=True)
-        if selected:
-            row = next((row for row, beat in self.rows.items() if beat.path == selected.path), None)
-            if row:
-                self._select(row)
+        if rows := [row for row, beat in self.rows.items() if beat.path in selected]:
+            for row in rows:
+                if group := self.tree.parent(row):
+                    self.tree.item(group, open=True)  # otherwise it would be selected without being visible
+            self._select(next((row for row in rows if self.rows[row].path == first.path), rows[0]))
+            self.tree.selection_set(rows)
+            self.keeps_playing = True
         self.status.set(status)
         if self.folder_problem:
             self.choose_button.pack(pady=(self.line, 0))
@@ -612,7 +624,23 @@ class App:
         closing = self._is_open(row)
         self.tree.item(row, open=not closing)
         if closing and set(self.tree.selection()) & set(self.tree.get_children(row)):
-            self._select(row)
+            if len(self.tree.selection()) == 1:
+                self._select(row)
+            else:
+                self.keeps_playing = True
+                self._leave_closed_groups()
+
+    def _leave_closed_groups(self) -> None:
+        """A closed group stands for its newest version, so that nothing is selected without being visible."""
+        def visible(row: str) -> str:
+            group = self.tree.parent(row)
+            return group if group and not self._is_open(group) else row
+
+        selection = self.tree.selection()
+        shown = tuple(dict.fromkeys(visible(row) for row in selection))
+        if shown != selection:
+            self.tree.focus(visible(self.tree.focus()))
+            self.tree.selection_set(shown)
 
     def _show_hint(self, visible: bool) -> None:
         if visible:
@@ -650,14 +678,23 @@ class App:
         if playing_row:
             self.tree.item(playing_row, text=PLAYING_MARK)
 
-        beat = self.playing or self.selected_beat() or self.kept
+        beat = self._player_beat()
         self.player_title.set(beat.name if beat else NOTHING_SELECTED)
         details = (f"{beat.bpm} BPM" if beat.bpm else "", beat.key) if beat else ()
         self.player_details.set(" · ".join(detail for detail in details if detail))
         self.play_button.state(["!disabled" if beat else "disabled", "selected" if self.playing else "!selected"])
         self.folder_button.state(["!disabled" if beat else "disabled"])
-        self.project_button.state(["!disabled" if self._has_project(self._current_beat()) else "disabled"])
+        self.project_button.state(["!disabled" if self._has_project(beat) else "disabled"])
         self._update_progress()
+        self._show_selected_count()
+
+    def _show_selected_count(self) -> None:
+        number = len(self.tree.selection())
+        if number > 1:
+            self.selected_count.configure(text=f"{number} selected")
+            self.selected_count.grid()
+        else:
+            self.selected_count.grid_remove()
 
     def _update_progress(self) -> None:
         duration = self.preview.duration if self.playing else 0
@@ -685,6 +722,7 @@ class App:
             self._update_progress()
 
     def _select(self, row: str) -> None:
+        self.keeps_playing = False
         self.tree.selection_set(row)
         self.tree.focus(row)
         self.tree.see(row)
@@ -693,9 +731,16 @@ class App:
         if not self.tree.selection() and self.tree.get_children():
             self._select(self.tree.get_children()[0])
 
+    def selected_beats(self) -> list[Beat]:
+        return [self.rows[row] for row in self.tree.selection()]  # in the order of the list
+
     def selected_beat(self) -> Beat | None:
-        selection = self.tree.selection()
-        return self.rows.get(selection[0]) if selection else None
+        """With several beats selected, the one that was clicked first."""
+        return self.rows.get(self._selected_row())
+
+    def _selected_row(self) -> str:
+        selection, focus = self.tree.selection(), self.tree.focus()
+        return focus if focus in selection else next(iter(selection), "")
 
     def clear(self) -> None:
         for variable in (self.name, self.bpm, self.bpm_to, self.key):
@@ -740,7 +785,8 @@ class App:
                 continue
             self.playing = self.rows[row]
             self.dragged_to = None
-            self._select(row)
+            if len(self.tree.selection()) < 2:
+                self._select(row)
             self._update_player()
             return
         self.stop()
@@ -759,8 +805,8 @@ class App:
         else:
             self.play()
 
-    def open_folder(self) -> None:
-        beat = self._current_beat()
+    def open_folder(self, beat: Beat | None = None) -> None:
+        beat = beat or self._current_beat()
         if not beat:
             return
         self.stop()
@@ -768,7 +814,7 @@ class App:
             show_in_explorer(beat.path)
 
     def open_project(self) -> None:
-        beat = self._current_beat()
+        beat = self._player_beat()
         if not self._has_project(beat):
             return
         self.stop()
@@ -805,6 +851,9 @@ class App:
         except OSError as error:
             self._show_error(f"The beat could not be dragged:\n{describe_error(error)}")
 
+    def _player_beat(self) -> Beat | None:
+        return self.playing or self.selected_beat() or self.kept
+
     def _current_beat(self) -> Beat | None:
         return self.selected_beat() or self.playing or self.kept  # a search can hide the playing beat
 
@@ -819,13 +868,21 @@ class App:
         self.window.destroy()
 
     def _on_select(self, _) -> None:
-        beat = self.selected_beat()
+        self._leave_closed_groups()
+        row = self._selected_row()
+        if row != self.tree.focus() and row:
+            self.tree.focus(row)  # it was removed with Ctrl+click, the arrow keys go on from a selected beat
+        beat = self.rows.get(row)
         if beat:
             self.kept = None
-        if beat and self.playing and self.preview.is_playing and beat.path != self.playing.path:
+        may_switch = beat and len(self.tree.selection()) == 1 and not self.keeps_playing
+        if may_switch and self.playing and self.preview.is_playing and beat.path != self.playing.path:
             self.play()
         else:
             self._update_player()
+
+    def _on_other_key(self, _) -> None:
+        self.keeps_playing = False  # such as an arrow, which selects one beat
 
     def _on_arrow(self, event: tk.Event, key: str) -> None:
         """Clicking a button moves the focus there, but the arrows should still change the beat."""
@@ -843,6 +900,17 @@ class App:
     def _on_copy(self, event: tk.Event) -> None:
         if event.widget.winfo_class() != "TEntry":  # there it copies the selected text
             self.copy_beat()
+
+    def _on_select_all(self, event: tk.Event) -> None:
+        if event.widget.winfo_class() == "TEntry":
+            return  # there it selects the text
+        rows = []
+        for row in self.tree.get_children():
+            rows += (row, *self.tree.get_children(row)) if self._is_open(row) else (row,)
+        if rows:
+            self.keeps_playing = True
+            self.tree.selection_set(rows)
+            self.tree.focus_set()
 
     @staticmethod
     def _ignore_with_modifiers(widget: tk.Misc, key: str) -> None:
@@ -882,7 +950,15 @@ class App:
         handled = self._on_click(event)
         row, _ = self._cell(event)
         self.pressed = (self.rows[row], event.x, event.y) if row and not handled else None
+        if self.pressed:
+            self.keeps_playing = self._adds_to_selection(event)
+            if self.keeps_playing:
+                self.tree.focus_set()  # Tk only does this for a plain click
         return handled
+
+    @staticmethod
+    def _adds_to_selection(event: tk.Event) -> bool:
+        return bool(event.state & (SHIFT | CONTROL))
 
     def _on_drag(self, event: tk.Event) -> None:
         if not self.pressed:
@@ -901,9 +977,9 @@ class App:
             self._popup(self.rows[row], event.x_root, event.y_root)
 
     def _on_tag_key(self, _) -> None:
-        if not self.tree.selection():
+        row = self._selected_row()
+        if not row:
             return
-        row = self.tree.selection()[0]
         self.tree.see(row)
         x, y, _, height = self.tree.bbox(row, "name")
         self._popup(self.rows[row], self.tree.winfo_rootx() + x, self.tree.winfo_rooty() + y + height)
@@ -911,16 +987,33 @@ class App:
     def _on_double_click(self, event: tk.Event) -> str | None:
         if self._on_click(event):
             return "break"
-        if not self._cell(event)[0]:
+        row, _ = self._cell(event)
+        if not row:
             return None  # two quick clicks on a heading, Tk sorts twice
-        self.open_folder()
+        if self._adds_to_selection(event):
+            self._on_next_click(event, row)
+        else:
+            if self.tree.selection() != (row,):
+                self._select(row)  # the first click was with Ctrl or Shift
+            self.open_folder()
         return "break"
+
+    def _on_next_click(self, event: tk.Event, row: str) -> None:
+        """Quick Ctrl+clicks count one by one. After a Shift+click there is nothing left to do."""
+        if event.state & CONTROL:
+            self.keeps_playing = True
+            self.tree.selection_toggle(row)
 
     def _on_more_clicks(self, event: tk.Event) -> str | None:
         """Tk runs <Double-1> again for every further quick click, unless there is a binding for <Triple-1>."""
-        if self._on_click(event) or self._cell(event)[0]:
+        if self._on_click(event):
             return "break"
-        return None  # on a heading, Tk sorts again
+        row, _ = self._cell(event)
+        if not row:
+            return None  # on a heading, Tk sorts again
+        if self._adds_to_selection(event):
+            self._on_next_click(event, row)
+        return "break"
 
     def _watch_preview(self) -> None:
         if self.playing and not self.preview.is_playing:
