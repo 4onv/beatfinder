@@ -9,8 +9,10 @@ from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from core.clipboard import copy_file
 from core.config import Config, ConfigError, load_config, remember_beats_folder
 from core.dialogs import ask_tag
+from core.dragging import drag_file
 from core.explorer import show_in_explorer
 from core.fingerprint import KnownFile
 from core.groups import Group, group_beats, group_key, sort_groups
@@ -90,6 +92,7 @@ class App:
         self.playing: Beat | None = None
         self.kept: Beat | None = None  # stopped while a search hid it, stays in the player
         self.dragged_to: float | None = None
+        self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
         self.scanning = False
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
@@ -122,6 +125,8 @@ class App:
         for key in "rR":
             window.bind(f"<{key}>", self._on_random_key)
             self._ignore_with_modifiers(window, key)
+        for key in "cC":  # upper case is what Caps Lock sends
+            window.bind(f"<Control-{key}>", self._on_copy)
         window.bind("<<ComboboxSelected>>", self._on_choice)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
@@ -249,7 +254,9 @@ class App:
         for key in "fFtT":
             self._ignore_with_modifiers(self.tree, key)
         self.tree.bind("<Button-3>", self._on_right_click)
-        self.tree.bind("<Button-1>", self._on_click)
+        self.tree.bind("<Button-1>", self._on_press)
+        self.tree.bind("<B1-Motion>", self._on_drag)
+        self.tree.bind("<ButtonRelease-1>", self._on_release)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Triple-1>", self._on_more_clicks)
         self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
@@ -697,14 +704,38 @@ class App:
             self.play()
 
     def open_folder(self) -> None:
-        beat = self.selected_beat() or self.playing or self.kept  # a search can hide the playing beat
+        beat = self._current_beat()
         if not beat:
             return
         self.stop()
-        if beat.path.exists():
+        if self._is_there(beat):
             show_in_explorer(beat.path)
-        else:
-            self._show_error(f"The file is no longer there:\n{beat.path}")
+
+    def copy_beat(self) -> None:
+        beat = self._current_beat()
+        if not beat or not self._is_there(beat):
+            return
+        try:
+            copy_file(beat.path, self.window.winfo_id())
+        except OSError as error:
+            self._show_error(f"The beat could not be copied:\n{describe_error(error)}")
+
+    def drag_beat(self, beat: Beat) -> None:
+        if not self._is_there(beat):
+            return
+        try:
+            drag_file(beat.path, self.window.winfo_id())
+        except OSError as error:
+            self._show_error(f"The beat could not be dragged:\n{describe_error(error)}")
+
+    def _current_beat(self) -> Beat | None:
+        return self.selected_beat() or self.playing or self.kept  # a search can hide the playing beat
+
+    def _is_there(self, beat: Beat) -> bool:
+        if beat.path.exists():
+            return True
+        self._show_error(f"The file is no longer there:\n{beat.path}")
+        return False
 
     def close(self) -> None:
         self.preview.close()
@@ -731,6 +762,10 @@ class App:
             return  # there it is only a letter
         self.play_random()
         self.tree.focus_set()  # so that space stops the beat
+
+    def _on_copy(self, event: tk.Event) -> None:
+        if event.widget.winfo_class() != "TEntry":  # there it copies the selected text
+            self.copy_beat()
 
     @staticmethod
     def _ignore_with_modifiers(widget: tk.Misc, key: str) -> None:
@@ -765,6 +800,23 @@ class App:
             self.toggle_favourite(self.rows[row])
             return "break"
         return None
+
+    def _on_press(self, event: tk.Event) -> str | None:
+        handled = self._on_click(event)
+        row, _ = self._cell(event)
+        self.pressed = (self.rows[row], event.x, event.y) if row and not handled else None
+        return handled
+
+    def _on_drag(self, event: tk.Event) -> None:
+        if not self.pressed:
+            return
+        beat, x, y = self.pressed
+        if max(abs(event.x - x), abs(event.y - y)) >= self.line // 3:  # less is only a shaky click
+            self.pressed = None
+            self.drag_beat(beat)
+
+    def _on_release(self, _) -> None:
+        self.pressed = None
 
     def _on_right_click(self, event: tk.Event) -> None:
         row, _ = self._cell(event)

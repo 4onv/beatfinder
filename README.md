@@ -83,8 +83,11 @@ They are stored in `marks.json`, next to `Beatfinder.exe` (or next to `main.py`)
 | `T` | Choose tags |
 | `R` | Play a random beat |
 | Enter or double-click | Show in Explorer |
+| Ctrl+C | Copy the file, to paste it with Ctrl+V into Explorer, Discord or a mail |
 
-Up and down also work after you click a button or type in a search field, without clicking the list again. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
+Up and down also work after you click a button or type in a search field, without clicking the list again. `Ctrl+C` copies the selected beat, for a closed group that is the newest version. In a search field it copies the selected text instead. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
+
+You can also drag a beat out of the list with the mouse and drop it into Explorer, Discord or another program. This always copies the file, your beat stays where it is.
 
 The bar at the bottom shows how far the beat has played. Click it to jump to a position, or drag it.
 

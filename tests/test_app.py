@@ -75,6 +75,20 @@ def opened(monkeypatch):
     return paths
 
 
+@pytest.fixture
+def copied(monkeypatch):
+    paths = []
+    monkeypatch.setattr(app_module, "copy_file", lambda path, window: paths.append(path.stem))
+    return paths
+
+
+@pytest.fixture
+def dragged(monkeypatch):
+    paths = []
+    monkeypatch.setattr(app_module, "drag_file", lambda path, window: paths.append(path.stem))
+    return paths
+
+
 def add_beat(stick, name, days_old, folder=None):
     file = stick / "Beats" / (folder or name) / f"{name}.mp3"
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -154,6 +168,17 @@ def click(app, row, column):
 def click_at(app, x, y):
     app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
     app.tree.event_generate("<ButtonRelease-1>", x=x, y=y)
+    app.window.update()
+
+
+def drag(app, row, column, distance=100):
+    app.window.update()
+    x, y, width, height = app.tree.bbox(row, column)
+    x, y = x + width // 2, y + height // 2
+    app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
+    for moved in (distance // 2, distance, distance + 1):
+        app.tree.event_generate("<B1-Motion>", x=x, y=y + moved)
+    app.tree.event_generate("<ButtonRelease-1>", x=x, y=y + distance)
     app.window.update()
 
 
@@ -398,6 +423,135 @@ def test_enter_opens_explorer_and_stops_preview(app, opened):
     press(app, "<Return>")
     assert opened == ["Gameboy 160bpm bmin"]
     assert app.preview.is_playing is False
+
+
+@pytest.mark.parametrize("key", ["<Control-c>", "<Control-C>"])  # upper case is what Caps Lock sends
+def test_ctrl_c_copies_the_selected_beat_and_the_preview_goes_on(app, copied, key):
+    press(app, "<Home>")
+    press(app, "<space>")
+    press(app, key)
+    assert copied == ["Gameboy 160bpm bmin"]
+    assert app.preview.is_playing
+
+
+def test_ctrl_c_copies_the_selected_version(app, versions, copied):
+    press(app, "<Home>")
+    press(app, "<Control-c>")
+    press(app, "<Right>")
+    press(app, "<Down>")
+    press(app, "<Control-c>")
+    assert copied == ["Gameboy 160bpm bmin_3", "Gameboy 160bpm bmin"]
+
+
+def test_ctrl_c_works_after_clicking_a_button(app, copied):
+    press(app, "<Home>")
+    click_widget(app, app.play_button)
+    press_focused(app, "<Control-c>")
+    assert copied == ["Gameboy 160bpm bmin"]
+
+
+def test_ctrl_c_copies_the_playing_beat_when_a_search_hides_it(app, copied):
+    find(app, "gameboy")
+    press(app, "<space>")
+    find(app, "nothing like this")
+    press(app, "<Control-c>")
+    assert copied == ["Gameboy 160bpm bmin"]
+
+
+def test_ctrl_c_in_a_search_field_copies_no_beat(app, copied):
+    press(app, "<Home>")
+    focus(app, app.name_entry)
+    press_focused(app, "<Control-c>")
+    assert copied == []
+
+
+def test_ctrl_c_without_a_beat_does_nothing(app, copied, errors):
+    find(app, "nothing like this")
+    press(app, "<Control-c>")
+    assert copied == errors == []
+
+
+def test_ctrl_c_on_a_missing_file_shows_an_error(app, stick, copied, errors):
+    press(app, "<Home>")
+    (stick / "Beats" / "Gameboy 160bpm bmin" / "Gameboy 160bpm bmin.mp3").unlink()
+    press(app, "<Control-c>")
+    assert copied == []
+    assert len(errors) == 1 and errors[0].startswith("The file is no longer there:")
+
+
+def test_blocked_clipboard_shows_an_error(app, monkeypatch, errors):
+    def blocked(path, window):
+        raise OSError(0, "Access denied")
+
+    monkeypatch.setattr(app_module, "copy_file", blocked)
+    press(app, "<Home>")
+    press(app, "<Control-c>")
+    assert errors == ["The beat could not be copied:\nAccess denied"]
+
+
+def test_dragging_a_beat_drags_its_file_once(app, dragged):
+    drag(app, app.tree.get_children()[1], "name")
+    assert dragged == ["was geht 140bpm gmin"]
+    assert app.selected_beat().name == "was geht 140bpm gmin"
+
+
+def test_dragging_does_not_stop_the_preview(app, dragged):
+    press(app, "<Home>")
+    press(app, "<space>")
+    drag(app, app.tree.get_children()[0], "name")
+    assert dragged == ["Gameboy 160bpm bmin"]
+    assert app.preview.is_playing
+
+
+def test_dragging_a_version_drags_that_version(app, versions, dragged):
+    press(app, "<Home>")
+    press(app, "<Right>")
+    drag(app, app.tree.get_children(versions)[0], "name")
+    assert dragged == ["Gameboy 160bpm bmin"]
+
+
+def test_a_shaky_click_drags_nothing(app, dragged):
+    drag(app, app.tree.get_children()[0], "name", distance=2)
+    assert dragged == []
+
+
+def test_moving_the_mouse_after_a_click_drags_nothing(app, dragged):
+    click(app, app.tree.get_children()[0], "name")
+    app.tree.event_generate("<B1-Motion>", x=5, y=200)
+    app.window.update()
+    assert dragged == []
+
+
+def test_dragging_from_the_star_or_the_version_count_only_clicks(app, versions, dragged):
+    drag(app, versions, "star")
+    drag(app, versions, "versions")
+    assert dragged == []
+    assert stars(app)[0] == "★" and app.tree.item(versions, "open")
+
+
+def test_dragging_a_heading_drags_no_beat(app, dragged):
+    app.window.update()
+    x, y, _, _ = app.tree.bbox(app.tree.get_children()[0], "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x + 30, y=y // 2)
+    app.tree.event_generate("<B1-Motion>", x=x + 30, y=y + 100)
+    app.tree.event_generate("<ButtonRelease-1>", x=x + 30, y=y + 100)
+    assert dragged == []
+
+
+def test_dragging_a_missing_file_shows_an_error(app, stick, dragged, errors):
+    (stick / "Beats" / "Gameboy 160bpm bmin" / "Gameboy 160bpm bmin.mp3").unlink()
+    drag(app, app.tree.get_children()[0], "name")
+    assert dragged == []
+    assert len(errors) == 1 and errors[0].startswith("The file is no longer there:")
+
+
+def test_failed_drag_shows_an_error(app, monkeypatch, errors):
+    def failing(path, window):
+        raise OSError(0, "Access denied")
+
+    monkeypatch.setattr(app_module, "drag_file", failing)
+    drag(app, app.tree.get_children()[0], "name")
+    assert errors == ["The beat could not be dragged:\nAccess denied"]
 
 
 def test_narrowing_the_search_keeps_the_playing_beat_selected(app):
