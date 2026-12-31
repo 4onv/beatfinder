@@ -34,6 +34,17 @@ With `Autoplay` next to the volume, the next beat in the list plays when one end
 - The preview stops after the last beat, or if a search has hidden the playing beat.
 - Autoplay is off each time Beatfinder starts.
 
+With `Loop`, the playing beat starts again when it ends, for example while you write. If Autoplay is on too, Loop wins.
+
+The player shows the waveform of the playing beat, or of the selected one if nothing plays. Click it to jump there. If the beat is not playing yet, it starts from there.
+
+To repeat only a part, such as the hook, drag over the waveform with the **right** mouse button. The beat does not have to play yet: the part starts right away, and `Loop` turns on.
+
+- The part is rounded to whole bars with the BPM of the beat, so it stays in time. Without a BPM it stays as you marked it.
+- A left click inside the part jumps within it. A left click outside of it, or a right click on the waveform, returns to the whole beat.
+- If you turn `Loop` off, the beat plays on to its end.
+- With another beat, the marked part is gone, but `Loop` stays on. Beatfinder does not save marked parts, and Loop is off each time it starts.
+
 ## Searching
 
 Fill in one or more fields. Several fields apply together.
