@@ -50,6 +50,7 @@ class Theme:
     def __init__(self, root: tk.Misc) -> None:
         self.root = root
         self.line = font.nametofont("TkDefaultFont", root=root).metrics("linespace")
+        self.cell_margin = round(self.line * 0.25)  # left and right of the text in the list
         self.images: list[tk.PhotoImage] = []
         self.style = ttk.Style(root)
         self.style.theme_create(NAME, parent="default")
@@ -214,12 +215,13 @@ class Theme:
             "Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=round(self.line * 2.1),
             indent=0,
         )
+        self.style.configure("Treeview.Cell", padding=(self.cell_margin, 0))
         self.style.map("Treeview", background=[("selected", SELECTED)], foreground=[])
         self.style.layout("Treeview", [("Treeview.treearea", {"sticky": "nsew"})])
         self.style.layout("Treeview.Item", [("Treeitem.text", {"sticky": ""})])
         self.style.configure(
             "Treeview.Heading", background=PANEL, foreground=MUTED, font=self.caption, relief="flat",
-            padding=(round(self.line * 0.25), round(self.line * 0.5)),
+            padding=(self.cell_margin, round(self.line * 0.5)),
         )
         self.style.map("Treeview.Heading", background=[])
 

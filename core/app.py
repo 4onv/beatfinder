@@ -61,7 +61,6 @@ NOT_USED = "\u2003"  # as wide as ✓
 PLAYING_MARK = "▶"
 VERSION_MARK = "└"
 STAR, NO_STAR = "★", "☆"
-CELL_PADDING = 8  # Tk leaves 4 pixels free on each side
 SORTABLE = {"name": "NAME", "bpm": "BPM", "key": "KEY", "folder": "FOLDER", "date": "DATE"}
 ICON_MUSIC = "\uec4f"
 ICON_VOLUME = "\ue767"
@@ -632,7 +631,8 @@ class App:
         return ", ".join(self.marks.get(beat).tags)
 
     def _measure_columns(self) -> None:
-        self.widths = {column: self.tree.column(column, "width") - CELL_PADDING for column in ("name", "folder", "tags")}
+        margins = 2 * load_theme(self.window).cell_margin
+        self.widths = {column: self.tree.column(column, "width") - margins for column in ("name", "folder", "tags")}
 
     def _schedule_fit(self, _=None) -> None:
         if not self.fit_job:

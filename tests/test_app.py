@@ -2681,6 +2681,14 @@ def test_long_name_is_cut_and_a_wider_window_shows_more(app, long_row):
     wait(app, lambda: app.tree.set(long_row, "name") == narrow)
 
 
+def test_cut_text_leaves_room_for_the_margins_of_the_cells(app):
+    """Tk 8.6 and 9 have different ones, so they have to come from the theme."""
+    app.window.update()
+    margin = load_theme(app.window).style.lookup("Treeview.Cell", "padding")
+    assert margin, "left to Tk"
+    assert app.widths["name"] == app.tree.column("name", "width") - 2 * int(str(margin[0]))
+
+
 def test_dragging_the_edge_of_a_column_fits_the_text_again(app, long_row):
     app.window.update()
     before = app.tree.set(long_row, "name")
