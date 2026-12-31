@@ -73,7 +73,7 @@ These spellings of the key are understood, in upper or lower case:
 
 German note names such as `cis moll`, `es dur` or `h moll` are not understood. `b moll` and `b dur` do not count as a key either, because the German B is another note than the English one.
 
-The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields, these filters and the hidden tags.
+The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields, these filters and the hidden tags. If nothing is found, Beatfinder lists what is switched on, and `Clear search` below it does the same as `Clear`.
 
 `Hide tags` next to them removes beats from the list, such as everything tagged `used` or `sold`. Click a tag in its menu to hide it, click it again to show its beats. The button always says how many tags are hidden.
 

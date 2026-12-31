@@ -65,9 +65,10 @@ class Theme:
 
         self._labels()
         self._fields()
-        self._buttons("TButton", BACKGROUND)
         self._buttons("Player.TButton", PANEL)
-        for name, background in (("Toggle.TCheckbutton", BACKGROUND), ("PlayerToggle.TCheckbutton", PANEL)):
+        for name, background in (
+            ("TButton", BACKGROUND), ("Toggle.TCheckbutton", BACKGROUND), ("PlayerToggle.TCheckbutton", PANEL),
+        ):
             self._buttons(name, background, ("selected", self._rounded(background, SELECTED, ACCENT)))
         self._play_button()
         self._table()

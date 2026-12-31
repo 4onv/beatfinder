@@ -2775,3 +2775,79 @@ def test_press_before_the_tooltip_opens_keeps_it_away(app, short_delay):
     app.tree.event_generate("<ButtonRelease-1>", x=x, y=y)
     let_a_tooltip_open(app)
     assert app.tooltip.text == ""
+
+
+def show_active(app, *filters):
+    settle(app)
+    assert app.active_filters() == list(filters)
+    assert app.clear_button.instate(["!disabled"]) == bool(filters)
+
+
+@pytest.mark.parametrize("set_filter, text", [
+    (lambda app: app.name.set(" zzz "), 'name "zzz"'),
+    (lambda app: app.bpm.set("140"), "BPM 140"),
+    (lambda app: (app.bpm.set("130"), app.bpm_to.set("150")), "BPM 130 to 150"),
+    (lambda app: app.bpm_to.set("150"), "BPM up to 150"),
+    (lambda app: app.key.set("f#min"), "f#min"),
+    (lambda app: app.favourites.set(True), "★ Favourites"),
+    (lambda app: app.incomplete.set(True), "No BPM/key"),
+    (lambda app: app.tag.set("for Juli"), 'tag "for Juli"'),
+    (lambda app: hide(app, 0), "1 hidden tag"),
+    (lambda app: hide(app, 0, 1), "2 hidden tags"),
+])
+def test_every_filter_is_named(app, set_filter, text):
+    tag_beats(app, "for Juli", "sold")
+    show_active(app)
+    set_filter(app)
+    show_active(app, text)
+    app.clear()
+    show_active(app)
+
+
+def test_several_filters_are_named_in_a_fixed_order(app):
+    app.favourites.set(True)
+    app.bpm.set("130")
+    app.bpm_to.set("150")
+    app.name.set("was")
+    show_active(app, 'name "was"', "BPM 130 to 150", "★ Favourites")
+
+
+def test_spaces_alone_are_no_filter(app):
+    app.name.set("  ")
+    show_active(app)
+
+
+def filter_help(app):
+    """What stands below "No beat found.", if anything."""
+    app.window.update()
+    return app.filter_summary.get() if app.clear_search_button.winfo_ismapped() else None
+
+
+def test_search_without_results_names_the_filters_and_can_be_cleared(app):
+    app.favourites.set(True)
+    find(app, "was")
+    assert app.status.get() == "No beat found."
+    assert filter_help(app) == 'name "was" · ★ Favourites'
+    app.clear_search_button.invoke()
+    settle(app)
+    assert len(rows(app)) == 3 and filter_help(app) is None
+
+
+def test_other_hints_do_not_offer_to_clear_the_search(app, start, tmp_path):
+    find(app, "zzz", bpm="abc")
+    assert app.status.get() == "Enter the BPM as a number, such as 140."
+    assert filter_help(app) is None
+    show_active(app, 'name "zzz"', "BPM abc")
+    missing = start({"beats_folder": str(tmp_path / "gone")})
+    missing.name.set("zzz")
+    settle(missing)
+    assert "was not found" in missing.status.get() and filter_help(missing) is None
+
+
+def test_hide_button_is_highlighted_while_tags_are_hidden(app):
+    tag_beats(app, "sold")
+    assert app.hide_button.instate(["!selected"])
+    hide(app, 0)
+    assert app.hide_button.instate(["selected"])
+    hide(app, 0)
+    assert app.hide_button.instate(["!selected"])

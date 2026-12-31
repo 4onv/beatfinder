@@ -4,7 +4,7 @@ import random
 import sys
 import threading
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -146,6 +146,7 @@ class App:
         self.loop = tk.BooleanVar(window)
         self.autoplay = tk.BooleanVar(window)
         self.status = tk.StringVar(window)
+        self.filter_summary = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
         self.player_title = tk.StringVar(window)
         self.player_details = tk.StringVar(window)
@@ -235,7 +236,9 @@ class App:
         self.key_filter = ttk.Combobox(
             fields, textvariable=self.key, values=["", *KEYS], width=8, state="readonly", font=text_font)
         self.key_filter.grid(row=1, column=3, sticky="ns", padx=(gap, 0))
-        ttk.Button(fields, text="Clear", command=self.clear).grid(row=1, column=4, sticky="ns", padx=(gap, 0))
+        self.clear_button = ttk.Button(fields, text="Clear", command=self.clear)
+        self.clear_button.grid(row=1, column=4, sticky="ns", padx=(gap, 0))
+        self.clear_button.state(["disabled"])
         self._build_filters(fields, gap).grid(row=2, column=0, columnspan=5, sticky="ew", pady=(gap, 0))
         for dropdown in (self.key_filter, self.tag_filter):
             dropdown.bind("<MouseWheel>", lambda _: "break")  # Tk would choose the next entry
@@ -289,6 +292,9 @@ class App:
         ttk.Label(self.hint, text=ICON_MUSIC, style="HintIcon.TLabel").pack()
         ttk.Label(self.hint, textvariable=self.status, style="Hint.TLabel", wraplength=line * 36, justify="center").pack(
             pady=(line // 2, 0))
+        self.filter_label = ttk.Label(
+            self.hint, textvariable=self.filter_summary, style="PlayerDetails.TLabel", wraplength=line * 36, justify="center")
+        self.clear_search_button = ttk.Button(self.hint, text="Clear search", style="Player.TButton", command=self.clear)
         self.choose_button = ttk.Button(
             self.hint, text="Choose beat folder…", style="Player.TButton", command=self.choose_folder)
 
@@ -508,6 +514,8 @@ class App:
         if self.search_job:
             self.window.after_cancel(self.search_job)
             self.search_job = None
+        filters = self.active_filters()
+        self.clear_button.state(["!disabled" if filters else "disabled"])
         if self.folder_problem:
             self._show_beats([], self.folder_problem)
             return
@@ -521,13 +529,32 @@ class App:
             return
         found = search(self.beats, query, self.marks)
         if not found:
-            self._show_beats([], "" if self.scanning else "No beat found.")
+            if self.scanning:
+                self._show_beats([], "")
+            else:
+                self._show_beats([], "No beat found.", filters)
             return
         groups = sort_groups(group_beats(found), *self.order)
         status = count(len(groups), "beat", "beats") if query.is_empty else count(len(groups), "match", "matches")
         if len(found) > len(groups):
             status += f" · {len(found)} files"
         self._show_beats(groups, status)
+
+    def active_filters(self) -> list[str]:
+        """As they are typed, so that a mistake in the BPM can be cleared too."""
+        name, bpm, bpm_to = (variable.get().strip() for variable in (self.name, self.bpm, self.bpm_to))
+        bpm_range = f"{bpm} to {bpm_to}" if bpm and bpm_to else f"up to {bpm_to}" if bpm_to else bpm
+        tag, hidden = self._chosen_tag(), len(self.hidden_tags)
+        texts = (
+            name and f'name "{name}"',
+            bpm_range and f"BPM {bpm_range}",
+            self.key.get(),
+            self.favourites.get() and f"{STAR} Favourites",
+            self.incomplete.get() and "No BPM/key",
+            tag and f'tag "{tag}"',
+            hidden and count(hidden, "hidden tag", "hidden tags"),
+        )
+        return [text for text in texts if text]
 
     def sort_by(self, column: str) -> None:
         current, descending = self.order
@@ -541,7 +568,8 @@ class App:
             arrow = (" ▼" if descending else " ▲") if column == sorted_by else ""
             self.tree.heading(column, text=title + arrow)
 
-    def _show_beats(self, groups: list[Group], status: str) -> None:
+    def _show_beats(self, groups: list[Group], status: str, filters: Sequence[str] = ()) -> None:
+        """The filters are only named if they are the reason for an empty list."""
         selected = {beat.path for beat in self.selected_beats()}
         first = self.selected_beat()
         opened = {group_key(self.rows[row]) for row in self.tree.get_children() if self._is_open(row)}
@@ -565,6 +593,13 @@ class App:
             self.tree.selection_set(rows)
             self.keeps_playing = True
         self.status.set(status)
+        self.filter_summary.set(" · ".join(filters))
+        if filters:
+            self.filter_label.pack(pady=(self.line // 2, 0))
+            self.clear_search_button.pack(pady=(self.line, 0))
+        else:
+            self.filter_label.pack_forget()
+            self.clear_search_button.pack_forget()
         if self.folder_problem:
             self.choose_button.pack(pady=(self.line, 0))
         else:
@@ -649,6 +684,7 @@ class App:
     def _show_hidden_count(self) -> None:
         number = len(self.hidden_tags)
         self.hide_button.configure(text=f"Hiding {count(number, 'tag', 'tags')}" if number else "Hide tags")
+        self.hide_button.state(["selected" if number else "!selected"])
 
     def hide_menu(self) -> tk.Menu:
         menu = self._new_menu()
