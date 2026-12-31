@@ -1,15 +1,35 @@
-"""Finds a newer Beatfinder.exe on GitHub. Only the .exe updates itself, see docs/auto-update.md."""
+"""Finds a newer Beatfinder.exe on GitHub and downloads it. Only the .exe updates itself, see docs/auto-update.md."""
+import ctypes
+import hashlib
 import json
 import os
 import re
+import subprocess
+import threading
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
 PROJECT = "https://github.com/suspectedesp/beatfinder"
+LATEST_RELEASE = "https://api.github.com/repos/suspectedesp/beatfinder/releases/latest"
 PROGRAM = "Beatfinder.exe"  # how the file is called on GitHub, on the PC it can have another name
 LARGEST = 100 * 1024 * 1024  # bytes
+LARGEST_ANSWER = 5_000_000
+CHECK_SECONDS, DOWNLOAD_SECONDS = 10, 10 * 60
+CHUNK = 64 * 1024
+MOST_PATH = 260  # characters
 VERSION_NUMBER = re.compile("(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})")
+STORAGE = re.compile(rb"30[1278] (https://(?:[a-z0-9-]+[.])+githubusercontent[.]com/[!-~]*)")  # where GitHub keeps the files
+
+
+class UpdateError(Exception):
+    pass
+
+
+class WriteProtected(UpdateError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -82,3 +102,112 @@ def find_update(answer: str | bytes, current: str, installed: str) -> Release | 
 def _is_newer(version: str, current: str) -> bool:
     new, old = VERSION_NUMBER.fullmatch(version), VERSION_NUMBER.fullmatch(current)
     return bool(new and old) and [int(part) for part in new.groups()] > [int(part) for part in old.groups()]
+
+
+class Stopper:
+    """Ends a check or a download from another thread, even while it waits for an answer."""
+
+    def __init__(self) -> None:
+        self.stopped = False
+        self._process: subprocess.Popen | None = None
+        self._lock = threading.Lock()
+
+    def start(self, arguments: list[str]) -> subprocess.Popen:
+        with self._lock:
+            if self.stopped:
+                raise UpdateError("stopped")
+            self._process = subprocess.Popen(
+                arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW)
+            return self._process
+
+    def stop(self) -> None:
+        with self._lock:
+            self.stopped = True
+            if self._process:
+                self._process.kill()
+
+
+def check(path: Path, current: str, today: date, stopper: Stopper) -> Release | None:
+    """Whatever goes wrong, there is just no update."""
+    if not may_check(path, today):
+        return None
+    answer = bytearray()
+    try:
+        _load(LATEST_RELEASE, CHECK_SECONDS, LARGEST_ANSWER, stopper, answer.extend)
+    except (UpdateError, OSError):
+        return None
+    return find_update(bytes(answer), current, load_state(path).installed)
+
+
+def download(release: Release, part: Path, stopper: Stopper, progress: Callable[[int], None] = lambda _: None) -> None:
+    """Afterwards, part is exactly the file that GitHub announced, or it does not exist."""
+    try:
+        storage = _find_storage(release.url, stopper)
+        try:
+            file = part.open("wb")
+        except PermissionError as error:
+            raise WriteProtected(str(error)) from error
+        with file:
+            def save(chunk: bytes) -> None:
+                file.write(chunk)
+                progress(file.tell())
+
+            _load(storage, DOWNLOAD_SECONDS, release.size, stopper, save)
+            file.flush()
+            os.fsync(file.fileno())
+        if part.stat().st_size != release.size or _sha256(part) != release.sha256:
+            raise UpdateError("not the announced file")
+        if stopper.stopped:
+            raise UpdateError("stopped")
+    except BaseException as error:
+        with suppress(OSError):  # the stick may be gone
+            part.unlink(missing_ok=True)
+        if isinstance(error, OSError):
+            raise UpdateError(str(error)) from error
+        raise
+
+
+def _find_storage(url: str, stopper: Stopper) -> str:
+    """Follows the only redirect by hand, because curl would follow it to any address."""
+    answer = bytearray()
+    _load(url, CHECK_SECONDS, LARGEST_ANSWER, stopper, answer.extend,
+          "--output", "NUL", "--write-out", "%{http_code} %{redirect_url}")
+    storage = STORAGE.fullmatch(answer)
+    if not storage:
+        raise UpdateError("unexpected address")
+    return storage[1].decode("ascii")
+
+
+def _load(url: str, seconds: int, most: int, stopper: Stopper, take: Callable[[bytes], None], *options: str) -> None:
+    """Uses the curl of Windows, because the .exe leaves out ssl to start faster."""
+    process = stopper.start([
+        curl_path(), "--disable",  # has to come first, ignores a .curlrc
+        "--silent", "--fail", "--globoff", "--proto", "=https", "--tlsv1.2", "--user-agent", "Beatfinder",
+        "--max-time", str(seconds), "--max-filesize", str(most), *options, "--url", url,
+    ])
+    received = 0
+    try:
+        with process.stdout as output:
+            while chunk := output.read1(CHUNK):
+                received += len(chunk)
+                if received > most:
+                    raise UpdateError("too large")
+                take(chunk)
+        if process.wait() != 0:
+            raise UpdateError("no connection")
+    finally:
+        process.kill()  # does nothing if it has already ended
+        process.wait()
+
+
+def curl_path() -> str:
+    """The full path, so that no other curl.exe on the stick is started."""
+    folder = ctypes.create_unicode_buffer(MOST_PATH)
+    ctypes.windll.kernel32.GetSystemDirectoryW(folder, MOST_PATH)
+    return str(Path(folder.value) / "curl.exe")
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()

@@ -1,10 +1,21 @@
+import hashlib
+import io
 import json
+import os
+import subprocess
+import sys
+import threading
+import time
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from core import update
-from core.update import Release, UpdateState, find_update, load_state, may_check, save_state
+from core.update import (
+    Release, Stopper, UpdateError, UpdateState, WriteProtected, check, curl_path, download, find_update, load_state,
+    may_check, save_state,
+)
 
 TODAY = date(2027, 1, 2)
 SHA256 = "0123456789abcdef" * 4
@@ -127,3 +138,207 @@ def test_an_unfinished_save_keeps_the_old_state(tmp_path, monkeypatch):
     monkeypatch.setattr(update.os, "replace", fail)
     assert not may_check(path, TODAY)
     assert load_state(path) == UpdateState("2027-01-01", "1.2.1")
+
+
+CONTENT = b"MZ new program" * 10_000
+RELEASE = Release("1.3.0", URL, len(CONTENT), hashlib.sha256(CONTENT).hexdigest())
+STORED = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sig=a%2Fb&x=[1]"
+
+
+class FakeCurl:
+    """Stands in for subprocess.Popen, so that no test ever uses the internet."""
+
+    def __init__(self):
+        self.answers = []  # bytes, or an exit code with bytes
+        self.calls = []
+        self.killed = 0
+
+    def __call__(self, arguments, **options):
+        self.calls.append((arguments, options))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        code, content = answer if isinstance(answer, tuple) else (0, answer)
+        process = type("Process", (), {})()
+        process.stdout = io.BufferedReader(io.BytesIO(content))
+        process.wait = lambda: code
+        process.kill = lambda: setattr(self, "killed", self.killed + 1)
+        return process
+
+    @property
+    def urls(self):
+        return [arguments[arguments.index("--url") + 1] for arguments, _ in self.calls]
+
+
+@pytest.fixture
+def curl(monkeypatch):
+    fake = FakeCurl()
+    monkeypatch.setattr(update.subprocess, "Popen", fake)
+    return fake
+
+
+def redirect(url=STORED, status=302):
+    return f"{status} {url}".encode()
+
+
+def test_curl_comes_from_the_windows_folder():
+    path = Path(curl_path())
+    assert path.is_absolute() and path.name == "curl.exe" and path.parent.name.lower() == "system32"
+
+
+def test_check_asks_github_once_and_finds_the_release(curl, tmp_path):
+    curl.answers = [answer()]
+    path = tmp_path / "update.json"
+    assert check(path, "1.2.1", TODAY, Stopper()) == Release("1.3.0", URL, 11_000_000, SHA256)
+    assert curl.urls == ["https://api.github.com/repos/suspectedesp/beatfinder/releases/latest"]
+    assert check(path, "1.2.1", TODAY, Stopper()) is None
+    assert len(curl.calls) == 1
+
+
+def test_curl_is_called_safely(curl, tmp_path):
+    curl.answers = [answer(), redirect(), CONTENT]
+    check(tmp_path / "update.json", "1.2.1", TODAY, Stopper())
+    download(RELEASE, tmp_path / "new.part", Stopper())
+    for arguments, options in curl.calls:
+        assert arguments[:2] == [curl_path(), "--disable"]
+        assert {"--silent", "--fail", "--tlsv1.2", "--globoff", "--max-time", "--max-filesize"} <= set(arguments)
+        assert arguments[arguments.index("--proto") + 1] == "=https"
+        assert arguments[arguments.index("--user-agent") + 1] == "Beatfinder"
+        assert not {"--insecure", "-k", "--ssl-no-revoke", "--location", "-L"} & set(arguments)
+        assert not any("1.2.1" in argument for argument in arguments)  # the installed version is not sent
+        assert not options.get("shell")
+        assert options["creationflags"] == subprocess.CREATE_NO_WINDOW
+
+
+def test_the_date_is_saved_before_the_request(curl, tmp_path, monkeypatch):
+    path = tmp_path / "update.json"
+    seen = []
+
+    def ask(arguments, **options):
+        seen.append(load_state(path).last_check)
+        raise FileNotFoundError
+
+    monkeypatch.setattr(update.subprocess, "Popen", ask)
+    assert check(path, "1.2.1", TODAY, Stopper()) is None
+    assert seen == ["2027-01-02"]
+
+
+def test_no_request_if_the_date_cannot_be_saved(curl, tmp_path):
+    assert check(tmp_path / "missing" / "update.json", "1.2.1", TODAY, Stopper()) is None
+    assert not curl.calls
+
+
+@pytest.mark.parametrize("answers", [
+    (6, b""), (22, b""), (28, answer()[:50]), (28, answer()), b"", b"x" * 6_000_000, FileNotFoundError(), PermissionError(),
+])
+def test_a_failed_check_finds_nothing(curl, tmp_path, answers):
+    """No internet, an error page, a timeout, too much text, no curl.exe or a blocked one."""
+    curl.answers = [answers]
+    assert check(tmp_path / "update.json", "1.2.1", TODAY, Stopper()) is None
+
+
+def test_a_stopped_check_asks_nobody(curl, tmp_path):
+    stopper = Stopper()
+    stopper.stop()
+    assert check(tmp_path / "update.json", "1.2.1", TODAY, stopper) is None
+    assert not curl.calls
+
+
+def test_download(curl, tmp_path):
+    curl.answers = [redirect(), CONTENT]
+    part, seen = tmp_path / "Beatfinder.exe.part", []
+    download(RELEASE, part, Stopper(), seen.append)
+    assert part.read_bytes() == CONTENT
+    assert curl.urls == [URL, STORED]
+    assert seen == sorted(seen) and seen[-1] == len(CONTENT) and len(seen) > 1
+
+
+@pytest.mark.parametrize("answers", [
+    [redirect("https://evil.com/Beatfinder.exe")],
+    [redirect("http://release-assets.githubusercontent.com/x")],
+    [redirect("https://githubusercontent.com.evil.com/x")],
+    [redirect("https://x.githubusercontent.com.evil.com/x")],
+    [redirect("https://x.githubusercontent.com@evil.com/x")],
+    [redirect("https://evil.com/x.githubusercontent.com/")],
+    [redirect("https://evilgithubusercontent.com/x")],
+    [redirect("https://x.githubusercontent.com:8080/x")],
+    [redirect("https://x.githubusercontent.com/x y")],
+    [redirect(status=200)],
+    [redirect("", 200)],
+    [b""],
+    [(22, b"404 ")],
+    [redirect(), CONTENT[:-1]],
+    [redirect(), CONTENT + b"x"],
+    [redirect(), b"X" + CONTENT[1:]],
+    [redirect(), b""],
+    [redirect(), (28, CONTENT[:1000])],
+    [redirect(), (56, CONTENT)],
+    [FileNotFoundError()],
+    [redirect(), PermissionError()],
+])
+def test_after_a_failed_download_nothing_is_left(curl, tmp_path, answers):
+    curl.answers = list(answers)
+    with pytest.raises(UpdateError):
+        download(RELEASE, tmp_path / "Beatfinder.exe.part", Stopper())
+    assert not curl.answers
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_file_that_is_too_large_is_stopped_at_once(curl, tmp_path):
+    curl.answers = [redirect(), CONTENT * 50]
+    seen = []
+    with pytest.raises(UpdateError):
+        download(RELEASE, tmp_path / "new.part", Stopper(), seen.append)
+    assert curl.killed and seen[-1] <= len(CONTENT)
+
+
+def test_a_drive_that_saves_something_else_is_noticed(curl, tmp_path, monkeypatch):
+    curl.answers = [redirect(), CONTENT]
+
+    def damage(file):
+        os.lseek(file, 0, os.SEEK_SET)
+        os.write(file, b"broken")
+
+    monkeypatch.setattr(update.os, "fsync", damage)
+    with pytest.raises(UpdateError):
+        download(RELEASE, tmp_path / "new.part", Stopper())
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_write_protected_folder_is_named(curl, tmp_path):
+    curl.answers = [redirect(), CONTENT]
+    (tmp_path / "new.part").mkdir()  # Windows refuses to open a folder for writing, as in a protected one
+    with pytest.raises(WriteProtected):
+        download(RELEASE, tmp_path / "new.part", Stopper())
+
+
+def test_stopping_ends_a_download_that_hangs(monkeypatch, tmp_path):
+    """With a real process, because reading from it blocks."""
+    real, started = subprocess.Popen, []
+
+    def hang(arguments, **options):
+        code = f"import sys, time; sys.stdout.write({redirect().decode()!r})" if not started else (
+            "import sys, time; sys.stdout.write('MZ'); sys.stdout.flush(); time.sleep(60)")
+        started.append(real([sys.executable, "-c", code], **options))
+        return started[-1]
+
+    monkeypatch.setattr(update.subprocess, "Popen", hang)
+    stopper, errors = Stopper(), []
+
+    def run():
+        try:
+            download(RELEASE, tmp_path / "new.part", stopper)
+        except UpdateError as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    end = time.monotonic() + 10
+    while not (tmp_path / "new.part").exists():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    stopper.stop()
+    thread.join(5)
+    assert not thread.is_alive() and errors
+    assert started[-1].poll() is not None
+    assert not (tmp_path / "new.part").exists()
