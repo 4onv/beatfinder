@@ -228,9 +228,10 @@ People with 1.2.1 or older have to download the first version with the updater b
 
 A throwaway test, because everything else depends on it. **Ask before anything is copied to the stick.**
 
-- [ ] Build a small test `.exe` with the settings of `Beatfinder.spec` that calls `curl.exe`, calculates a SHA-256, renames itself, starts the new file and ends
-- [ ] It works on the PC **and on the real USB stick**. Sticks often use exFAT or FAT32 instead of NTFS.
-- [ ] Windows Defender does not block it
+- [x] Build a small test `.exe` with the settings of `Beatfinder.spec` that calls `curl.exe`, calculates a SHA-256, renames itself, starts the new file and ends
+- [x] It works on the PC (NTFS, 2026-12-31)
+- [ ] It works on a USB stick with FAT32 or exFAT. Use an **empty** stick, never the one with the beats.
+- [x] Windows Defender does not block it
 - [ ] If renaming does not work on the stick: stop and talk about another way, such as a small helper program
 
 ### Task 2: The rules
