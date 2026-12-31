@@ -11,7 +11,7 @@ import pytest
 from core import app as app_module
 from core.app import App
 from core.preview import PreviewError
-from core.theme import ACCENT, ACCENT_LIGHT
+from core.theme import ACCENT, ACCENT_LIGHT, load_theme
 from core.waveform import Waveform
 
 NOON = 1798455600  # 2026-12-28, midday in Europe
@@ -155,7 +155,7 @@ def settle(app):
 
 
 def rows(app):
-    return [app.tree.item(row, "values")[0] for row in app.tree.get_children()]
+    return [app.rows[row].name for row in app.tree.get_children()]
 
 
 def find(app, name="", bpm="", key=""):
@@ -215,7 +215,7 @@ def click_heading(app, column):
 
 
 def names_below(app, row):
-    return [app.tree.set(child, "name") for child in app.tree.get_children(row)]
+    return [app.rows[child].name for child in app.tree.get_children(row)]
 
 
 def headings(app):
@@ -235,6 +235,14 @@ def test_starts_with_every_beat_newest_first(app):
     assert app.tree.set(app.tree.get_children()[0], "date") == "2026-12-28"
     assert app.status.get() == "3 beats"
     assert app.scan_status.get() == "3 beats loaded"
+
+
+def test_details_with_their_own_column_are_not_repeated_in_the_row(app):
+    find(app, "160bpm")
+    row, = app.tree.get_children()
+    assert [app.tree.set(row, column) for column in ("name", "bpm", "key", "folder")] == ["Gameboy", "160", "bmin", "Beats"]
+    press(app, "<Home>")
+    assert app.player_title.get() == "Gameboy 160bpm bmin"
 
 
 def test_versions_share_one_row_led_by_the_newest(app, versions):
@@ -284,7 +292,7 @@ def test_open_group_stays_open_after_sorting(app, versions):
     press(app, "<Right>")
     click_heading(app, "name")
     row = app.tree.get_children()[0]
-    assert app.tree.set(row, "name") == "Gameboy 160bpm bmin_3" and app.tree.item(row, "open")
+    assert app.rows[row].name == "Gameboy 160bpm bmin_3" and app.tree.item(row, "open")
 
 
 def test_click_on_a_heading_sorts_and_a_second_click_reverses(app):
@@ -725,7 +733,7 @@ def test_close_closes_the_preview(app):
 
 
 def marked(app):
-    return [app.tree.item(row, "values")[0] for row in app.tree.get_children() if app.tree.tag_has("playing", row)]
+    return [app.rows[row].name for row in app.tree.get_children() if app.tree.tag_has("playing", row)]
 
 
 def test_playing_beat_is_marked_until_it_stops(app):
@@ -1831,6 +1839,25 @@ def test_letter_shortcuts_do_nothing_with_ctrl_or_alt(app, monkeypatch):
             assert shown == [] and app.preview.played == [], (modifier, key)
 
 
+def test_smallest_window_shows_several_beats(app, stick):
+    for number in range(9):
+        add_beat(stick, f"night drive {number} 140bpm gmin", number)
+    rescan(app)
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    boxes = [app.tree.bbox(row) for row in app.tree.get_children()]
+    assert len(boxes) == 12
+    assert sum(y + height <= app.tree.winfo_height() for _, y, _, height in filter(None, boxes)) >= 5
+
+
+def test_smallest_window_fits_on_a_low_screen(tk_root, start, monkeypatch):
+    line = load_theme(tk_root).line
+    monkeypatch.setattr(tk.Toplevel, "winfo_screenheight", lambda _: line * 40)
+    app = start()
+    app.window.update()
+    assert app.window.minsize()[1] <= app.window.winfo_height() <= line * 34
+
+
 @pytest.mark.parametrize("size", ["default", "smallest"])
 def test_all_columns_fit_into_the_window(app, size):
     if size == "smallest":
@@ -2599,3 +2626,279 @@ def test_footer_fits_into_the_smallest_window(app, save_as, held_zip, saving):
     app.window.update()
     footer = app.zip_button.master
     assert footer.winfo_reqwidth() <= footer.winfo_width()
+
+
+LONG = "night drive " * 8 + "home"  # 100 characters
+
+
+@pytest.fixture
+def long_row(app, stick):
+    add_beat(stick, f"{LONG} 140bpm gmin", -1, "long")
+    rescan(app)
+    return app.tree.get_children()[0]
+
+
+def cell_center(app, row, column):
+    app.window.update()
+    x, y, width, height = app.tree.bbox(row, column)
+    return x + width // 2, y + height // 2
+
+
+def move_mouse(app, row, column, right=0):
+    x, y = cell_center(app, row, column)
+    app.tree.event_generate("<Motion>", x=x + right, y=y)
+    app.window.update()
+
+
+def rest(app, row, column):
+    move_mouse(app, row, column)
+    wait(app, lambda: app.tooltip.text)
+    return app.tooltip.text
+
+
+@pytest.fixture
+def short_delay(monkeypatch):
+    monkeypatch.setattr(app_module, "TOOLTIP_DELAY_MS", 20)
+
+
+def let_a_tooltip_open(app):
+    end = time.monotonic() + 0.1
+    while time.monotonic() < end:
+        app.window.update()
+        time.sleep(0.005)
+
+
+def test_long_name_is_cut_and_a_wider_window_shows_more(app, long_row):
+    app.window.update()
+    narrow = app.tree.set(long_row, "name")
+    assert narrow.endswith("…") and LONG.startswith(narrow[:-1])
+    app.window.geometry(f"{app.line * 85}x{app.line * 40}")
+    wait(app, lambda: len(app.tree.set(long_row, "name")) > len(narrow))
+    app.window.update()
+    wide = app.tree.set(long_row, "name")
+    assert load_theme(app.window).body.measure(wide) <= app.tree.column("name", "width") - 8
+    app.window.geometry(f"{app.line * 68}x{app.line * 40}")
+    wait(app, lambda: app.tree.set(long_row, "name") == narrow)
+
+
+def test_cut_text_leaves_room_for_the_margins_of_the_cells(app):
+    """Tk 8.6 and 9 have different ones, so they have to come from the theme."""
+    app.window.update()
+    margin = load_theme(app.window).style.lookup("Treeview.Cell", "padding")
+    assert margin, "left to Tk"
+    assert app.widths["name"] == app.tree.column("name", "width") - 2 * int(str(margin[0]))
+
+
+def test_dragging_the_edge_of_a_column_fits_the_text_again(app, long_row):
+    app.window.update()
+    before = app.tree.set(long_row, "name")
+    x, y, width, _ = app.tree.bbox(long_row, "name")
+    edge = x + width - 1
+    app.tree.event_generate("<ButtonPress-1>", x=edge, y=y // 2)
+    app.tree.event_generate("<B1-Motion>", x=edge - app.line * 5, y=y // 2)
+    app.tree.event_generate("<ButtonRelease-1>", x=edge - app.line * 5, y=y // 2)
+    assert app.tree.column("name", "width") < width
+    wait(app, lambda: len(app.tree.set(long_row, "name")) < len(before))
+
+
+def test_beat_with_a_cut_name_is_copied_and_dragged_as_the_real_file(app, long_row, copied, dragged):
+    drag(app, long_row, "name")
+    app.copy_beats()
+    assert copied == dragged == [f"{LONG} 140bpm gmin"]
+
+
+def test_many_tags_are_cut_and_can_be_read_in_full(app, short_delay):
+    row = app.tree.get_children()[0]
+    app._mark([app.rows[row]], lambda: app.marks.set_tag([app.rows[row]], "sold", True))
+    move_mouse(app, row, "tags")
+    let_a_tooltip_open(app)
+    assert app.tree.set(row, "tags") == "sold" and app.tooltip.text == ""
+    for tag in ("for Juli", "for Jakob", "used in a video"):
+        app._mark([app.rows[row]], lambda: app.marks.set_tag([app.rows[row]], tag, True))
+    assert app.tree.set(row, "tags").endswith("…")
+    move_mouse(app, row, "name")
+    assert sorted(rest(app, row, "tags").split(", ")) == ["for Jakob", "for Juli", "sold", "used in a video"]
+
+
+def test_resting_on_a_cell_shows_all_of_it(app, short_delay):
+    row = app.tree.get_children()[0]
+    assert rest(app, row, "name") == "Gameboy 160bpm bmin.mp3"
+    move_mouse(app, row, "bpm")
+    assert app.tooltip.text == ""
+    assert rest(app, row, "folder") == "Beats/Gameboy 160bpm bmin"
+
+
+def test_tooltip_waits_until_the_mouse_rests(app):
+    row = app.tree.get_children()[0]
+    move_mouse(app, row, "name")
+    let_a_tooltip_open(app)
+    assert app.tooltip.text == ""
+
+
+def test_tooltip_opens_where_the_mouse_came_to_rest(app, short_delay):
+    row = app.tree.get_children()[0]
+    move_mouse(app, row, "name")
+    x, y = cell_center(app, row, "name")
+    app.tree.event_generate("<Motion>", x=x + 40, y=y + 5)
+    wait(app, lambda: app.tooltip.text)
+    app.window.update()
+    assert app.tooltip.window.winfo_rootx() == app.tree.winfo_rootx() + x + 40
+    assert app.tooltip.window.winfo_rooty() > app.tree.winfo_rooty() + y + 5
+
+
+def test_moving_within_a_cell_does_not_close_the_tooltip(app, short_delay):
+    row = app.tree.get_children()[0]
+    rest(app, row, "name")
+    move_mouse(app, row, "name", right=5)
+    assert app.tooltip.text == "Gameboy 160bpm bmin.mp3"
+
+
+@pytest.mark.parametrize("end", [
+    lambda app: app.tree.event_generate("<Leave>"),
+    lambda app: app.tree.event_generate("<MouseWheel>", delta=-120),
+    lambda app: press(app, "<space>"),
+    lambda app: press(app, "<Down>"),
+    lambda app: (app.name_entry.focus_force(), app.window.update(), app.name_entry.event_generate("<w>")),
+    lambda app: app.update_results(),
+], ids=["leaving", "wheel", "space", "arrow", "typing", "new list"])
+def test_tooltip_closes(app, short_delay, end):
+    rest(app, app.tree.get_children()[0], "name")
+    end(app)
+    assert app.tooltip.text == ""
+    let_a_tooltip_open(app)
+    assert app.tooltip.text == ""
+
+
+def test_new_search_closes_the_tooltip(app, short_delay):
+    rest(app, app.tree.get_children()[0], "name")
+    find(app, "was")
+    assert app.tooltip.text == ""
+
+
+def test_pressing_the_mouse_closes_the_tooltip_and_dragging_still_works(app, short_delay, dragged):
+    row = app.tree.get_children()[0]
+    rest(app, row, "name")
+    x, y = cell_center(app, row, "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
+    assert app.tooltip.text == ""
+    app.tree.event_generate("<B1-Motion>", x=x, y=y + 100)
+    app.tree.event_generate("<ButtonRelease-1>", x=x, y=y + 100)
+    assert dragged == ["Gameboy 160bpm bmin"]
+
+
+def test_press_before_the_tooltip_opens_keeps_it_away(app, short_delay):
+    row = app.tree.get_children()[0]
+    move_mouse(app, row, "name")
+    x, y = cell_center(app, row, "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
+    app.tree.event_generate("<ButtonRelease-1>", x=x, y=y)
+    let_a_tooltip_open(app)
+    assert app.tooltip.text == ""
+
+
+def show_active(app, *filters):
+    settle(app)
+    assert app.active_filters() == list(filters)
+    assert app.clear_button.instate(["!disabled"]) == bool(filters)
+
+
+@pytest.mark.parametrize("set_filter, text", [
+    (lambda app: app.name.set(" zzz "), 'name "zzz"'),
+    (lambda app: app.bpm.set("140"), "BPM 140"),
+    (lambda app: (app.bpm.set("130"), app.bpm_to.set("150")), "BPM 130 to 150"),
+    (lambda app: app.bpm_to.set("150"), "BPM up to 150"),
+    (lambda app: app.key.set("f#min"), "f#min"),
+    (lambda app: app.favourites.set(True), "★ Favourites"),
+    (lambda app: app.incomplete.set(True), "No BPM/key"),
+    (lambda app: app.tag.set("for Juli"), 'tag "for Juli"'),
+    (lambda app: hide(app, 0), "1 hidden tag"),
+    (lambda app: hide(app, 0, 1), "2 hidden tags"),
+])
+def test_every_filter_is_named(app, set_filter, text):
+    tag_beats(app, "for Juli", "sold")
+    show_active(app)
+    set_filter(app)
+    show_active(app, text)
+    app.clear()
+    show_active(app)
+
+
+def test_several_filters_are_named_in_a_fixed_order(app):
+    app.favourites.set(True)
+    app.bpm.set("130")
+    app.bpm_to.set("150")
+    app.name.set("was")
+    show_active(app, 'name "was"', "BPM 130 to 150", "★ Favourites")
+
+
+def test_spaces_alone_are_no_filter(app):
+    app.name.set("  ")
+    show_active(app)
+
+
+def filter_help(app):
+    """What stands below "No beat found.", if anything."""
+    app.window.update()
+    return app.filter_summary.get() if app.clear_search_button.winfo_ismapped() else None
+
+
+def test_search_without_results_names_the_filters_and_can_be_cleared(app):
+    app.favourites.set(True)
+    find(app, "was")
+    assert app.status.get() == "No beat found."
+    assert filter_help(app) == 'name "was" · ★ Favourites'
+    app.clear_search_button.invoke()
+    settle(app)
+    assert len(rows(app)) == 3 and filter_help(app) is None
+
+
+def test_other_hints_do_not_offer_to_clear_the_search(app, start, tmp_path):
+    find(app, "zzz", bpm="abc")
+    assert app.status.get() == "Enter the BPM as a number, such as 140."
+    assert filter_help(app) is None
+    show_active(app, 'name "zzz"', "BPM abc")
+    missing = start({"beats_folder": str(tmp_path / "gone")})
+    missing.name.set("zzz")
+    settle(missing)
+    assert "was not found" in missing.status.get() and filter_help(missing) is None
+
+
+def test_hide_button_is_highlighted_while_tags_are_hidden(app):
+    tag_beats(app, "sold")
+    assert app.hide_button.instate(["!selected"])
+    hide(app, 0)
+    assert app.hide_button.instate(["selected"])
+    hide(app, 0)
+    assert app.hide_button.instate(["!selected"])
+
+
+def shortcut_windows(app):
+    return [child for child in app.window.winfo_children() if isinstance(child, tk.Toplevel) and child.title() == "Shortcuts"]
+
+
+def test_f1_opens_the_shortcuts_once_and_the_music_goes_on(app):
+    press(app, "<Home>")
+    press(app, "<space>")
+    focus(app, app.name_entry)
+    app.name_entry.event_generate("<F1>")
+    app.window.update()
+    window, = shortcut_windows(app)
+    app.shortcuts_button.invoke()
+    assert shortcut_windows(app) == [window]
+    window.focus_force()
+    window.update()
+    window.event_generate("<Escape>")
+    app.window.update()
+    assert shortcut_windows(app) == []
+    assert app.preview.is_playing and app.preview.played == ["Gameboy 160bpm bmin"]
+    assert app.name.get() == ""
+
+
+def test_header_fits_into_the_smallest_window(app):
+    app.scan_status.set("1234 beats loaded · 2 folders could not be read")
+    app.unreadable_button.grid()
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    header = app.shortcuts_button.master
+    assert header.winfo_reqwidth() <= header.winfo_width()
+    assert app.shortcuts_button.winfo_x() >= app.unreadable_button.winfo_x() + app.unreadable_button.winfo_width()

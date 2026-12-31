@@ -22,6 +22,10 @@ Beatfinder only runs once at a time. If you start it again, the open window come
 
 Without a search, Beatfinder shows all beats, the last changed one first. Click `NAME`, `BPM`, `KEY`, `FOLDER` or `DATE` to sort, click again to reverse the order.
 
+BPM and key have their own columns, so `NAME` leaves them out: `night drive 140bpm f#min_2` is listed as `night drive_2`. `FOLDER` leaves out the last folder if it is only the beat's own. The player at the bottom shows the full name.
+
+Text that does not fit ends with `…`. Rest the mouse on a name to see the whole file name, or on a folder or cut tags to see all of them.
+
 **Versions** of a beat share one row, led by the newest. `+2` means there are two more: click it to open or close the group. Files belong together if title, BPM and key are the same, such as `night drive 140bpm f#min`, `night drive 140bpm f#min_2` and `night drive v3 140bpm f#min`. Files with neither BPM nor key are never grouped.
 
 `Random beat` plays any beat from the current list. Beats with a hidden tag are never played, see [Searching](#searching).
@@ -69,7 +73,7 @@ These spellings of the key are understood, in upper or lower case:
 
 German note names such as `cis moll`, `es dur` or `h moll` are not understood. `b moll` and `b dur` do not count as a key either, because the German B is another note than the English one.
 
-The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields, these filters and the hidden tags.
+The buttons below the fields narrow the list further: `★ Favourites`, `No BPM/key` (one of the two is missing) and `All tags`. `Clear` resets the fields, these filters and the hidden tags. If nothing is found, Beatfinder lists what is switched on, and `Clear search` below it does the same as `Clear`.
 
 `Hide tags` next to them removes beats from the list, such as everything tagged `used` or `sold`. Click a tag in its menu to hide it, click it again to show its beats. The button always says how many tags are hidden.
 
@@ -122,6 +126,7 @@ If a folder contains different beats, only a project with the title of the beat 
 | Enter or double-click | Show in Explorer |
 | Ctrl+A | Select all rows you can see |
 | Ctrl+C | Copy the selected files, to paste them with Ctrl+V into Explorer, Discord or a mail |
+| F1 | Show all keys and mouse gestures. The `Shortcuts` button at the top right does the same |
 
 Up and down also work after you click a button or type in a search field, without clicking the list again. `Ctrl+C` copies the selected beats, for a closed group that is the newest version. In a search field, `Ctrl+C` and `Ctrl+A` copy and select the text instead. Space and Enter always mean one beat: if several are selected, the one you clicked first. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
 

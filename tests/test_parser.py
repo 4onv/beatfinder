@@ -1,6 +1,6 @@
 import pytest
 
-from core.parser import KEYS, parse_beat, parse_name
+from core.parser import KEYS, parse_beat, parse_name, shown_folder, shown_name
 
 
 @pytest.mark.parametrize("stem, expected", [
@@ -126,3 +126,39 @@ def test_keys_are_24_sharp_only_names():
 @pytest.mark.parametrize("note", ["db", "eb", "gb", "ab", "bb", "cb", "fb", "e#", "b#", "c", "f#"])
 def test_every_parsed_key_is_in_keys(note):
     assert parse_name(f"x 90bpm {note}min")[1] in KEYS
+
+
+@pytest.mark.parametrize("name, shown", [
+    ("Gameboy 160bpm bmin", "Gameboy"),
+    ("Gameboy 160bpm bmin_3", "Gameboy_3"),
+    ("Lay Down 143bpm f#min Premix", "Lay Down Premix"),
+    ("night drive v3 140bpm f#min", "night drive v3"),
+    ("night drive 140bpm f#min v3", "night drive v3"),
+    ("night drive [140 BPM] [F# Minor] (2)", "night drive (2)"),
+    ("bpm140 C-Dur Nacht", "Nacht"),
+    ("!wip 140bpm f#m prod. x", "!wip prod. x"),
+    ("helldiver 175bpm unknown key", "helldiver unknown key"),
+    ("who i am 140bpm bmin", "who i am"),
+    ("a major city 140bpm", "a major city"),
+    ("x 92.5bpm gmin", "x 92.5bpm"),
+    ("Euro Million", "Euro Million"),
+    ("140bpm gmin", "140bpm gmin"),
+    ("140bpm gmin_2", "140bpm gmin_2"),
+    ("[FREE] night drive (remix) 140bpm gmin", "[FREE] night drive (remix)"),
+    ("night drive gmin bpm_90", "night drive"),
+    ("night drive gmin bpm_90_2", "night drive_2"),
+])
+def test_shown_name_leaves_out_bpm_and_key(name, shown):
+    assert shown_name(name) == shown
+
+
+@pytest.mark.parametrize("folder, name, shown", [
+    ("Beats/FL 25.2 Beats/was geht 140bpm gmin", "was geht 140bpm gmin", "Beats/FL 25.2 Beats"),
+    ("Beats/Gameboy 160bpm bmin", "Gameboy 160bpm bmin_3", "Beats"),
+    ("Beats/Euro Million", "Euro Million", "Beats"),
+    ("Collabs/Juli", "drillish 145bpm f#min", "Collabs/Juli"),
+    ("Gameboy 160bpm bmin", "Gameboy 160bpm bmin", ""),
+    ("", "x", ""),
+])
+def test_shown_folder_leaves_out_the_folder_of_the_beat(folder, name, shown):
+    assert shown_folder(folder, name) == shown

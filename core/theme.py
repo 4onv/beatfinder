@@ -7,15 +7,15 @@ from tkinter import font, ttk
 
 BACKGROUND = "#0f0e14"
 PANEL = "#191722"
-STRIPE = "#14121b"
+STRIPE = "#211e2d"
 FIELD = "#221f2e"
 FIELD_HOVER = "#2d293c"
-BORDER = "#353047"
-HOVER = "#242031"
+BORDER = "#4d4666"
+HOVER = "#2f2a40"
 SELECTED = "#3b2d68"
 TEXT = "#ece9f5"
-MUTED = "#9d97b0"
-DISABLED = "#5d576e"
+MUTED = "#b4aec6"
+DISABLED = "#7f7894"
 ACCENT = "#8b5cf6"
 ACCENT_LIGHT = "#b79cff"
 
@@ -50,24 +50,26 @@ class Theme:
     def __init__(self, root: tk.Misc) -> None:
         self.root = root
         self.line = font.nametofont("TkDefaultFont", root=root).metrics("linespace")
+        self.cell_margin = round(self.line * 0.25)  # left and right of the text in the list
         self.images: list[tk.PhotoImage] = []
         self.style = ttk.Style(root)
         self.style.theme_create(NAME, parent="default")
         self.style.theme_use(NAME)
 
-        self.body = self._font("Segoe UI", 10)
-        self.small = self._font("Segoe UI", 9)
-        self.caption = self._font("Segoe UI Semibold", 8)
-        self.strong = self._font("Segoe UI Semibold", 11)
-        self.title = self._font("Segoe UI Semibold", 17)
+        self.body = self._font("Segoe UI", 11)
+        self.small = self._font("Segoe UI", 10)
+        self.caption = self._font("Segoe UI Semibold", 9)
+        self.strong = self._font("Segoe UI Semibold", 12)
+        self.title = self._font("Segoe UI Semibold", 14)
         self.icons = self._font(ICON_FONT, 12)
         self.big_icon = self._font(ICON_FONT, 30)
 
         self._labels()
         self._fields()
-        self._buttons("TButton", BACKGROUND)
         self._buttons("Player.TButton", PANEL)
-        for name, background in (("Toggle.TCheckbutton", BACKGROUND), ("PlayerToggle.TCheckbutton", PANEL)):
+        for name, background in (
+            ("TButton", BACKGROUND), ("Toggle.TCheckbutton", BACKGROUND), ("PlayerToggle.TCheckbutton", PANEL),
+        ):
             self._buttons(name, background, ("selected", self._rounded(background, SELECTED, ACCENT)))
         self._play_button()
         self._table()
@@ -116,6 +118,9 @@ class Theme:
         self.style.configure("Title.TLabel", font=self.title)
         self.style.configure("Caption.TLabel", font=self.caption, foreground=MUTED)
         self.style.configure("Muted.TLabel", font=self.small, foreground=MUTED)
+        self.style.configure(
+            "Tooltip.TLabel", background=FIELD, font=self.small, padding=(round(self.line * 0.5), round(self.line * 0.3)))
+        self.style.configure("MutedBody.TLabel", foreground=MUTED)
         self.style.configure("Hint.TFrame", background=PANEL)
         self.style.configure("Hint.TLabel", background=PANEL, foreground=MUTED, font=self.strong)
         self.style.configure("HintIcon.TLabel", background=PANEL, foreground=ACCENT, font=self.big_icon)
@@ -210,12 +215,13 @@ class Theme:
             "Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=round(self.line * 2.1),
             indent=0,
         )
+        self.style.configure("Treeview.Cell", padding=(self.cell_margin, 0))
         self.style.map("Treeview", background=[("selected", SELECTED)], foreground=[])
         self.style.layout("Treeview", [("Treeview.treearea", {"sticky": "nsew"})])
         self.style.layout("Treeview.Item", [("Treeitem.text", {"sticky": ""})])
         self.style.configure(
             "Treeview.Heading", background=PANEL, foreground=MUTED, font=self.caption, relief="flat",
-            padding=(round(self.line * 0.25), round(self.line * 0.5)),
+            padding=(self.cell_margin, round(self.line * 0.5)),
         )
         self.style.map("Treeview.Heading", background=[])
 
