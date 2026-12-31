@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from functools import cache
 
 from core.text import normalize
 
@@ -18,6 +19,8 @@ MODES = {"min": "min", "maj": "maj", "mol": "min", "dur": "maj"}
 
 NUMBER = r"(\d{2,3})(?:[.,]\d+)?"
 BETWEEN = r"(?:\s*|[_-])"
+SEPARATORS = " _-,;|"
+BRACKETS = {"(": ")", "[": "]"}
 NOT_I_AM = r"(?<!^i[\s_](?=am))(?<![\W_]i[\s_](?=am))"
 
 
@@ -120,6 +123,45 @@ def _key_name(match: re.Match) -> str:
 def beat_title(stem: str, spellings: Spellings = SPELLINGS) -> str:
     """The name without BPM, key and version, the same for every version of a beat."""
     return _without_version(_before_details(stem, spellings)) or _without_version(stem)
+
+
+@cache  # the list is built again for every letter in the search
+def shown_name(name: str) -> str:
+    """The name for the list, without the BPM and key that have their own columns."""
+    bpm, key = _find_details(name, SPELLINGS)
+    cuts = []
+    if bpm and not re.search("[.,]", bpm[0]):  # the column only shows whole numbers
+        cuts.append(bpm.span())
+    if key:
+        cuts.append((key.start("note"), key.end("mode") if "mode" in key.groupdict() else key.end("note") + 1))
+    cuts.sort()
+    # Searching behind the details keeps the number in "bpm_90" from counting as a version.
+    version = VERSION.search(name, max((end for _, end in cuts), default=0))
+    starts = [0, *(end for _, end in cuts)]
+    ends = [*(start for start, _ in cuts), version.start() if version else len(name)]
+    title = " ".join(filter(None, (_trim(name[start:end]) for start, end in zip(starts, ends))))
+    return title + (version[0] if version else "") if cuts and title else name
+
+
+def _trim(text: str) -> str:
+    """Brackets around a detail are left over without it, but those of "[FREE] night drive" belong together."""
+    opening, closing = tuple(BRACKETS), tuple(BRACKETS.values())
+    while text:
+        first, last = text[0], text[-1]
+        if first in SEPARATORS or first in closing or first in opening and BRACKETS[first] not in text:
+            text = text[1:]
+        elif last in SEPARATORS or last in opening or last in closing and opening[closing.index(last)] not in text:
+            text = text[:-1]
+        else:
+            break
+    return text
+
+
+@cache
+def shown_folder(folder: str, name: str) -> str:
+    """The folder for the list, without the last one if it is only there for this beat."""
+    parent, _, last = folder.rpartition("/")
+    return parent if beat_title(last) == beat_title(name) else folder
 
 
 def _without_version(text: str) -> str:

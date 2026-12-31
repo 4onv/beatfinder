@@ -19,7 +19,7 @@ from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
 from core.marks import FileCheck, Marks, MarksError
 from core.package import save_package
-from core.parser import KEYS
+from core.parser import KEYS, shown_folder, shown_name
 from core.preview import Preview, PreviewError
 from core.project import belonging, newest_project, start_project
 from core.scanner import Beat, ScanError, ScanResult, scan
@@ -549,7 +549,10 @@ class App:
         self._update_player()
 
     def _insert(self, parent: str, beat: Beat, versions: str, tags: tuple[str, ...]) -> str:
-        values = (beat.name, beat.bpm or "", beat.key or "", beat.folder, versions, format_date(beat.modified), *self._marks_of(beat))
+        values = (
+            shown_name(beat.name), beat.bpm or "", beat.key or "", shown_folder(beat.folder, beat.name), versions,
+            format_date(beat.modified), *self._marks_of(beat),
+        )
         row = self.tree.insert(parent, "end", values=values, tags=tags)
         self.rows[row] = beat
         return row

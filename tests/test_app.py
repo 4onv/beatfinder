@@ -155,7 +155,7 @@ def settle(app):
 
 
 def rows(app):
-    return [app.tree.item(row, "values")[0] for row in app.tree.get_children()]
+    return [app.rows[row].name for row in app.tree.get_children()]
 
 
 def find(app, name="", bpm="", key=""):
@@ -215,7 +215,7 @@ def click_heading(app, column):
 
 
 def names_below(app, row):
-    return [app.tree.set(child, "name") for child in app.tree.get_children(row)]
+    return [app.rows[child].name for child in app.tree.get_children(row)]
 
 
 def headings(app):
@@ -235,6 +235,14 @@ def test_starts_with_every_beat_newest_first(app):
     assert app.tree.set(app.tree.get_children()[0], "date") == "2026-12-28"
     assert app.status.get() == "3 beats"
     assert app.scan_status.get() == "3 beats loaded"
+
+
+def test_details_with_their_own_column_are_not_repeated_in_the_row(app):
+    find(app, "160bpm")
+    row, = app.tree.get_children()
+    assert [app.tree.set(row, column) for column in ("name", "bpm", "key", "folder")] == ["Gameboy", "160", "bmin", "Beats"]
+    press(app, "<Home>")
+    assert app.player_title.get() == "Gameboy 160bpm bmin"
 
 
 def test_versions_share_one_row_led_by_the_newest(app, versions):
@@ -284,7 +292,7 @@ def test_open_group_stays_open_after_sorting(app, versions):
     press(app, "<Right>")
     click_heading(app, "name")
     row = app.tree.get_children()[0]
-    assert app.tree.set(row, "name") == "Gameboy 160bpm bmin_3" and app.tree.item(row, "open")
+    assert app.rows[row].name == "Gameboy 160bpm bmin_3" and app.tree.item(row, "open")
 
 
 def test_click_on_a_heading_sorts_and_a_second_click_reverses(app):
@@ -725,7 +733,7 @@ def test_close_closes_the_preview(app):
 
 
 def marked(app):
-    return [app.tree.item(row, "values")[0] for row in app.tree.get_children() if app.tree.tag_has("playing", row)]
+    return [app.rows[row].name for row in app.tree.get_children() if app.tree.tag_has("playing", row)]
 
 
 def test_playing_beat_is_marked_until_it_stops(app):

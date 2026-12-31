@@ -22,6 +22,8 @@ Beatfinder only runs once at a time. If you start it again, the open window come
 
 Without a search, Beatfinder shows all beats, the last changed one first. Click `NAME`, `BPM`, `KEY`, `FOLDER` or `DATE` to sort, click again to reverse the order.
 
+BPM and key have their own columns, so `NAME` leaves them out: `night drive 140bpm f#min_2` is listed as `night drive_2`. `FOLDER` leaves out the last folder if it is only the beat's own. The player at the bottom shows the full name.
+
 **Versions** of a beat share one row, led by the newest. `+2` means there are two more: click it to open or close the group. Files belong together if title, BPM and key are the same, such as `night drive 140bpm f#min`, `night drive 140bpm f#min_2` and `night drive v3 140bpm f#min`. Files with neither BPM nor key are never grouped.
 
 `Random beat` plays any beat from the current list. Beats with a hidden tag are never played, see [Searching](#searching).
