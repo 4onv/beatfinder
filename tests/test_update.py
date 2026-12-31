@@ -13,8 +13,8 @@ import pytest
 
 from core import update
 from core.update import (
-    Release, Stopper, UpdateError, UpdateState, WriteProtected, check, curl_path, download, find_update, load_state,
-    may_check, save_state,
+    Release, Stopper, UpdateError, UpdateState, WriteProtected, check, curl_path, delete_old, delete_part, download,
+    find_update, install, load_state, may_check, part_of, running_program, save_state,
 )
 
 TODAY = date(2027, 1, 2)
@@ -342,3 +342,150 @@ def test_stopping_ends_a_download_that_hangs(monkeypatch, tmp_path):
     assert not thread.is_alive() and errors
     assert started[-1].poll() is not None
     assert not (tmp_path / "new.part").exists()
+
+
+@pytest.fixture(params=["Beatfinder.exe", "Beatfinder (1).exe"])
+def program(request, tmp_path):
+    """The folder of an installed Beatfinder with a finished download."""
+    program = tmp_path / request.param
+    program.write_bytes(b"old")
+    part_of(program).write_bytes(b"new")
+    (tmp_path / "config.json").write_bytes(b'{"note": "mine"}\r\n')
+    (tmp_path / "marks.json").write_bytes(b'{"x|140|gmin": {}}')
+    save_state(tmp_path / "update.json", UpdateState("2027-01-02", "1.2.0"))
+    return program
+
+
+@pytest.fixture
+def lock(monkeypatch):
+    calls = []
+    monkeypatch.setattr(update.single, "release", lambda name: calls.append(("release", name)))
+    monkeypatch.setattr(update.single, "claim", lambda name: calls.append(("claim", name)))
+    return calls
+
+
+@pytest.fixture
+def started(monkeypatch, lock):
+    calls = []
+
+    def start(arguments, **options):
+        lock.append("start")
+        calls.append((arguments, options, Path(arguments[0]).read_bytes()))
+
+    monkeypatch.setattr(update.subprocess, "Popen", start)
+    return calls
+
+
+def files(program):
+    return {path.name: path.read_bytes() for path in program.parent.iterdir()}
+
+
+def run_install(program):
+    install("1.3.0", program, program.with_name("update.json"), ["--root", "E:/My Beats"], "Beatfinder")
+
+
+def test_install_replaces_the_program_and_starts_it(program, started, lock):
+    before = files(program)
+    run_install(program)
+    old = f"{program.stem}.old.exe"
+    assert files(program) == {
+        program.name: b"new", old: b"old", "config.json": before["config.json"], "marks.json": before["marks.json"],
+        "update.json": files(program)["update.json"],
+    }
+    assert load_state(program.with_name("update.json")) == UpdateState("2027-01-02", "1.3.0")
+    (arguments, options, content), = started
+    assert arguments == [str(program), "--root", "E:/My Beats"] and content == b"new"
+    assert options["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1" and options["env"]["PATH"] == os.environ["PATH"]
+    assert lock == [("release", "Beatfinder"), "start"]  # otherwise the new one would think it is already open
+
+
+def without_download(content, program):
+    return {name: data for name, data in content.items() if name != part_of(program).name}
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_if_renaming_fails_everything_is_as_before(program, started, lock, monkeypatch, failing):
+    before, real, calls = files(program), os.replace, []
+
+    def replace(source, target):
+        calls.append(source)
+        if len(calls) == failing:
+            raise PermissionError
+        real(source, target)
+
+    monkeypatch.setattr(update.os, "replace", replace)
+    with pytest.raises(UpdateError):
+        run_install(program)
+    assert files(program) == without_download(before, program)
+    assert not started and not lock
+
+
+def test_if_the_state_cannot_be_saved_everything_is_as_before(program, started, lock, monkeypatch):
+    before = files(program)
+
+    def fail(*_):
+        raise OSError
+
+    monkeypatch.setattr(update, "save_state", fail)
+    with pytest.raises(UpdateError):
+        run_install(program)
+    assert files(program) == without_download(before, program)
+    assert not started
+
+
+@pytest.mark.parametrize("quarantined", [False, True])
+def test_if_the_new_program_does_not_start_everything_is_as_before(program, lock, monkeypatch, quarantined):
+    before = files(program)
+
+    def block(arguments, **_):
+        if quarantined:
+            program.unlink()  # the virus scanner has moved it away
+        raise OSError(225, "virus")
+
+    monkeypatch.setattr(update.subprocess, "Popen", block)
+    with pytest.raises(UpdateError):
+        run_install(program)
+    assert files(program) == without_download(before, program)
+    assert lock == [("release", "Beatfinder"), ("claim", "Beatfinder")]
+
+
+def test_an_old_leftover_is_replaced(program, started, lock):
+    program.with_name(f"{program.stem}.old.exe").write_bytes(b"older")
+    run_install(program)
+    assert files(program)[f"{program.stem}.old.exe"] == b"old"
+
+
+def test_leftovers_are_deleted(program):
+    old, other = program.with_name(f"{program.stem}.old.exe"), program.with_name("Other.old.exe")
+    old.touch()
+    other.touch()
+    delete_part(program)
+    delete_old(program)
+    assert not old.exists() and not part_of(program).exists()
+    assert other.exists() and program.exists()
+    delete_part(program)  # nothing there is no error
+    delete_old(program)
+
+
+def test_an_old_program_that_is_still_closing_is_deleted_a_little_later(program):
+    old = program.with_name(f"{program.stem}.old.exe")
+    old.touch()
+    file = old.open()  # Windows does not delete open files
+    threading.Timer(0.3, file.close).start()
+    delete_old(program, seconds=5)
+    assert not old.exists()
+
+
+def test_a_locked_leftover_is_not_an_error(program):
+    old, part = program.with_name(f"{program.stem}.old.exe"), part_of(program)
+    with old.open("w"), part.open():
+        delete_part(program)
+        delete_old(program, seconds=0.2)
+        assert old.exists() and part.exists()
+
+
+def test_only_the_exe_updates_itself(monkeypatch, tmp_path):
+    assert running_program() is None
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Beatfinder (1).exe"))
+    assert running_program() == tmp_path / "Beatfinder (1).exe"

@@ -1,16 +1,24 @@
-"""Finds a newer Beatfinder.exe on GitHub and downloads it. Only the .exe updates itself, see docs/auto-update.md."""
+"""Finds a newer Beatfinder.exe on GitHub, downloads it and restarts in it. Only the .exe updates itself.
+
+All imports are at the top: once the .exe is replaced, the running program can no longer load modules from it.
+See docs/auto-update.md for the rules.
+"""
 import ctypes
 import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 import threading
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
+
+from core import single
 
 PROJECT = "https://github.com/suspectedesp/beatfinder"
 LATEST_RELEASE = "https://api.github.com/repos/suspectedesp/beatfinder/releases/latest"
@@ -19,6 +27,7 @@ LARGEST = 100 * 1024 * 1024  # bytes
 LARGEST_ANSWER = 5_000_000
 CHECK_SECONDS, DOWNLOAD_SECONDS = 10, 10 * 60
 CHUNK = 64 * 1024
+DELETE_AGAIN_SECONDS = 0.2
 MOST_PATH = 260  # characters
 VERSION_NUMBER = re.compile("(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})")
 STORAGE = re.compile(rb"30[1278] (https://(?:[a-z0-9-]+[.])+githubusercontent[.]com/[!-~]*)")  # where GitHub keeps the files
@@ -211,3 +220,72 @@ def curl_path() -> str:
 def _sha256(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def running_program() -> Path | None:
+    """The .exe, which may have been renamed. None if Beatfinder was started with main.py."""
+    return Path(sys.executable).resolve() if getattr(sys, "frozen", False) else None
+
+
+def part_of(program: Path) -> Path:
+    return program.with_name(f"{program.name}.part")
+
+
+def _old(program: Path) -> Path:
+    return program.with_name(f"{program.stem}.old.exe")
+
+
+def install(version: str, program: Path, state_path: Path, arguments: list[str], name: str) -> None:
+    """Replaces the running program and starts the new one, or leaves everything as it was. Afterwards, end at once."""
+    state = load_state(state_path)
+    try:
+        _replace(program)
+        try:
+            save_state(state_path, UpdateState(state.last_check, version))
+            _start(program, arguments, name)
+        except OSError:
+            os.replace(_old(program), program)
+            with suppress(OSError):
+                save_state(state_path, state)
+            raise
+    except OSError as error:
+        delete_part(program)
+        raise UpdateError(str(error)) from error
+
+
+def _replace(program: Path) -> None:
+    """Windows does not overwrite a running program, but it can be renamed."""
+    os.replace(program, _old(program))
+    try:
+        os.replace(part_of(program), program)
+    except OSError:
+        os.replace(_old(program), program)
+        raise
+
+
+def _start(program: Path, arguments: list[str], name: str) -> None:
+    single.release(name)  # otherwise the new one would only bring this window to the front
+    try:
+        # Without the variable, the new program would use the temporary folder of this one, which is about to be deleted.
+        subprocess.Popen([str(program), *arguments], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+    except OSError:
+        single.claim(name)
+        raise
+
+
+def delete_part(program: Path) -> None:
+    with suppress(OSError):
+        part_of(program).unlink(missing_ok=True)
+
+
+def delete_old(program: Path, seconds: float = 10) -> None:
+    """The version before an update, which may still be closing. If it takes too long, the next start tries again."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            _old(program).unlink(missing_ok=True)
+            return
+        except OSError:
+            if time.monotonic() > end:
+                return
+            time.sleep(DELETE_AGAIN_SECONDS)

@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from core import app as app_module
-from core.single import claim, show_window
+from core.single import claim, release, show_window
 
 PROJECT = Path(app_module.__file__).resolve().parents[1]
 WM_CLOSE = 0x10
@@ -33,6 +33,23 @@ def test_only_the_first_start_gets_the_name(name):
 def test_name_is_free_again_after_the_program_ends(name):
     assert claim_elsewhere(name) == "True"
     assert claim_elsewhere(name) == "True"
+
+
+def test_name_can_be_given_to_another_program(name):
+    """After an update, the new version starts while the old one is still closing."""
+    assert claim(name) is True
+    release(name)
+    assert claim_elsewhere(name) == "True"
+    assert claim(name) is True
+    assert claim_elsewhere(name) == "False"
+
+
+def test_a_name_that_is_taken_can_still_be_released_by_its_owner(name):
+    assert claim(name) is True
+    assert claim(name) is False
+    release(name)
+    assert claim_elsewhere(name) == "True"
+    release(name)  # without having it
 
 
 def test_minimized_window_is_restored(name):
