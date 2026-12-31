@@ -1,3 +1,5 @@
+import ctypes
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -23,6 +25,13 @@ def show_centered(window: tk.Toplevel, parent: tk.Misc) -> None:
     window.geometry(f"+{max(x, 0)}+{max(y, 0)}")
     darken_title_bar(window)
     window.deiconify()
+
+
+def is_blocked(window: tk.Tk | tk.Toplevel) -> bool:
+    """While another window has to be answered first: one of Beatfinder, or one of Windows, such as the choice of a folder."""
+    if window.tk.call("grab", "current", window):
+        return True
+    return sys.platform == "win32" and not ctypes.windll.user32.IsWindowEnabled(ctypes.c_void_p(int(window.wm_frame(), 16)))
 
 
 def ask_tag(parent: tk.Misc) -> str | None:

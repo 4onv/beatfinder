@@ -12,6 +12,8 @@ from core import app as app_module
 from core.app import App
 from core.preview import PreviewError
 from core.theme import ACCENT, ACCENT_LIGHT, load_theme
+from core.update import Release, UpdateError, WriteProtected
+from core.version import VERSION
 from core.waveform import Waveform
 
 NOON = 1798455600  # 2026-12-28, midday in Europe
@@ -3019,3 +3021,383 @@ def test_header_fits_into_the_smallest_window(app):
     header = app.shortcuts_button.master
     assert header.winfo_reqwidth() <= header.winfo_width()
     assert app.shortcuts_button.winfo_x() >= app.unreadable_button.winfo_x() + app.unreadable_button.winfo_width()
+
+
+RELEASE = Release("9.0.0", "https://github.com/", 100, "")
+
+
+class Updates:
+    """Stands in for GitHub and for the files next to the program."""
+
+    def __init__(self):
+        self.found = None
+        self.error = None
+        self.install_error = None
+        self.answer = True
+        self.checks = self.questions = 0
+        self.installed = []
+        self.stoppers = []
+        self.waiting = threading.Event()  # a download goes on once this is set
+        self.waiting.set()
+        self.checking = threading.Event()
+        self.checking.set()
+
+    def check(self, path, current, today, stopper):
+        assert (path.name, current) == ("update.json", VERSION)
+        self.checks += 1
+        self.stoppers.append(stopper)
+        assert self.checking.wait(5)
+        return self.found
+
+    def download(self, release, part, stopper, progress):
+        self.stoppers.append(stopper)
+        part.write_bytes(b"new")
+        progress(50)
+        while not self.waiting.wait(0.01) and not stopper.stopped:
+            pass
+        if stopper.stopped or self.error:
+            part.unlink()
+            raise self.error or UpdateError("stopped")
+        progress(100)
+
+    def install(self, version, program, state_path, arguments, name):
+        if self.install_error:
+            raise self.install_error
+        self.installed.append((version, program.name, state_path.name, name))
+
+    def ask(self, parent):
+        self.questions += 1
+        return self.answer
+
+
+@pytest.fixture
+def updates(monkeypatch):
+    updates = Updates()
+    for name, stand_in in (
+        ("check", updates.check), ("download", updates.download), ("install", updates.install), ("ask_for_updates", updates.ask),
+    ):
+        monkeypatch.setattr(app_module, name, stand_in)
+    yield updates
+    updates.waiting.set()
+    updates.checking.set()
+
+
+@pytest.fixture
+def launch(tk_root, stick, errors, opened, updates):
+    apps = []
+
+    def launch(answered="yes", program="Beatfinder.exe", scan=True):
+        config = json.loads((stick / "config.json").read_text(encoding="utf-8"))
+        (stick / "config.json").write_text(json.dumps(config | {"check_for_updates": answered}), encoding="utf-8")
+        window = tk.Toplevel(tk_root)
+        app = App(window, stick, stick / "config.json", SilentPreview(), stick / program if program else None)
+        apps.append(app)
+        if scan:
+            wait(app, lambda: not app.scanning)
+            app.window.update()
+        return app
+
+    yield launch
+    for app in apps:
+        if app.window.winfo_exists():
+            app.close()
+
+
+def answer_in(stick):
+    return json.loads((stick / "config.json").read_text(encoding="utf-8"))["check_for_updates"]
+
+
+def is_closed(app):
+    try:
+        return not app.window.winfo_exists()
+    except tk.TclError:
+        return True
+
+
+def wait_closed(app, root):
+    end = time.monotonic() + 5
+    while not is_closed(app):
+        assert time.monotonic() < end, "still open"
+        root.update()
+        time.sleep(0.005)
+
+
+def pause(app, seconds=0.1):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.window.update()
+        time.sleep(0.005)
+
+
+def test_an_update_is_installed_and_ends_the_old_version(launch, updates, tk_root, stick):
+    updates.found = RELEASE
+    app = launch(scan=False)
+    wait_closed(app, tk_root)
+    assert updates.installed == [("9.0.0", "Beatfinder.exe", "update.json", "Beatfinder")]
+    assert app.preview.closed
+
+
+def test_the_window_shows_the_download(launch, updates):
+    updates.found = RELEASE
+    updates.waiting.clear()
+    app = launch()
+    wait(app, lambda: app.update_window and "50 %" in app.update_window.status.get())
+    assert not updates.installed
+
+
+def test_without_an_update_nothing_is_shown(launch, updates):
+    app = launch()
+    wait(app, lambda: updates.checks == 1)
+    pause(app)
+    assert not app.update_window and not app.update_button.winfo_ismapped()
+
+
+def test_a_check_happens_only_once_per_start(launch, updates):
+    app = launch()
+    rescan(app)
+    pause(app)
+    assert updates.checks == 1
+
+
+def test_the_source_version_has_nothing_to_do_with_updates(launch, updates, stick):
+    updates.found = RELEASE
+    app = launch("", program=None)
+    rescan(app)
+    pause(app)
+    assert updates.checks == updates.questions == 0 and answer_in(stick) == ""
+    app.show_shortcuts()
+    window = next(child for child in app.window.winfo_children() if child.winfo_class() == "Shortcuts")
+    assert not [child for child in window.winfo_children() if child.winfo_class() == "TCheckbutton"]
+
+
+@pytest.mark.parametrize("answer, saved, checks", [(True, "yes", 1), (False, "no", 0)])
+def test_the_question_comes_once_and_before_any_request(launch, updates, stick, answer, saved, checks):
+    updates.answer = answer
+    app = launch("")
+    wait(app, lambda: updates.questions == 1)
+    rescan(app)
+    pause(app)
+    assert (updates.questions, updates.checks, answer_in(stick)) == (1, checks, saved)
+    assert app.updates_allowed.get() == answer
+
+
+def test_no_question_and_no_request_after_no(launch, updates):
+    app = launch("no")
+    rescan(app)
+    pause(app)
+    assert updates.checks == updates.questions == 0
+
+
+def test_the_question_waits_for_the_beat_folder(launch, updates, stick):
+    (stick / "Beats").rename(stick / "Other")
+    app = launch("")
+    pause(app)
+    assert updates.questions == updates.checks == 0
+    (stick / "Other").rename(stick / "Beats")
+    rescan(app)
+    wait(app, lambda: updates.questions == 1)
+
+
+def test_the_question_waits_while_a_beat_plays(launch, updates, stick):
+    app = launch("", scan=False)
+    app.playing = object()
+    app._update_player = lambda: None
+    wait(app, lambda: not app.scanning)
+    pause(app, 0.05)
+    assert updates.questions == 0
+    app.playing = None
+    rescan(app)
+    wait(app, lambda: updates.questions == 1)
+
+
+def test_closing_beatfinder_during_the_question_is_no_answer(launch, updates, stick, monkeypatch, tk_root):
+    app = launch("", scan=False)
+    monkeypatch.setattr(app_module, "ask_for_updates", lambda parent: app.close() or False)
+    wait_closed(app, tk_root)
+    assert answer_in(stick) == ""
+
+
+def play_first(app):
+    app._select(app.tree.get_children()[0])
+    app.play()
+
+
+def found_while_busy(launch, updates, busy):
+    updates.found = RELEASE
+    updates.checking.clear()
+    app = launch()
+    undo = busy(app)
+    updates.checking.set()
+    wait(app, lambda: app.update_button.winfo_ismapped())
+    assert not app.update_window and not updates.installed
+    assert app.update_button["text"] == "Update to 9.0.0"
+    return app, undo
+
+
+def test_while_a_beat_plays_there_is_only_a_button(launch, updates, tk_root):
+    app, _ = found_while_busy(launch, updates, play_first)
+    app.update_button.invoke()
+    wait_closed(app, tk_root)
+    assert updates.installed
+
+
+def test_while_a_zip_is_saved_the_button_is_greyed_out(launch, updates):
+    def save(app):
+        app.saving = 2
+        app._show_selected_count()
+
+    app, _ = found_while_busy(launch, updates, save)
+    assert app.update_button.instate(["disabled"])
+    app.start_update()
+    assert not app.update_window
+    app.saving = 0
+    app._show_selected_count()
+    assert app.update_button.instate(["!disabled"])
+
+
+def test_an_open_dialog_is_not_interrupted(launch, updates):
+    def open_dialog(app):
+        dialog = tk.Toplevel(app.window)
+        dialog.update()
+        dialog.grab_set()
+
+    found_while_busy(launch, updates, open_dialog)
+
+
+def test_an_open_windows_dialog_is_not_interrupted(launch, updates):
+    """Such as the choice of a folder. Windows disables the window behind it."""
+    found_while_busy(launch, updates, lambda app: app.window.attributes("-disabled", True))
+
+
+def test_a_minimized_beatfinder_does_not_update_unseen(launch, updates):
+    def minimize(app):
+        app.window.iconify()
+        app.window.update()
+        return app
+
+    updates.found = RELEASE
+    updates.checking.clear()
+    app = minimize(launch())
+    updates.checking.set()
+    wait(app, lambda: app.found_update)
+    pause(app)
+    assert not app.update_window and not updates.installed
+
+
+def test_open_shortcuts_do_not_count_as_a_dialog(launch, updates, tk_root):
+    updates.found = RELEASE
+    updates.checking.clear()
+    app = launch()
+    app.show_shortcuts()
+    updates.checking.set()
+    wait_closed(app, tk_root)
+    assert updates.installed
+
+
+def downloading(launch, updates):
+    updates.found = RELEASE
+    updates.waiting.clear()
+    app = launch()
+    wait(app, lambda: app.update_window)
+    return app
+
+
+def part_in(stick):
+    return stick / "Beatfinder.exe.part"
+
+
+def test_not_now_stops_the_download(launch, updates, stick):
+    app = downloading(launch, updates)
+    app.update_window.close()
+    wait(app, lambda: not part_in(stick).exists())
+    pause(app)
+    assert updates.stoppers[-1].stopped
+    assert not updates.installed and not app.update_window and not app.update_button.winfo_ismapped()
+
+
+def test_not_now_in_the_last_moment(launch, updates, stick):
+    """The download is complete, but the window did not notice yet."""
+    app = downloading(launch, updates)
+    updates.waiting.set()
+    app.update_thread.join(5)
+    app.update_window.close()
+    pause(app)
+    assert not updates.installed and not part_in(stick).exists()
+
+
+def test_closing_beatfinder_stops_the_download(launch, updates, stick):
+    app = downloading(launch, updates)
+    app.close()
+    assert updates.stoppers[-1].stopped
+    assert not part_in(stick).exists() and not updates.installed
+
+
+@pytest.mark.parametrize("error, text, link", [
+    (UpdateError(), "could not be downloaded", False), (WriteProtected(), "write-protected", True),
+])
+def test_a_failed_download_is_told(launch, updates, error, text, link):
+    updates.found, updates.error = RELEASE, error
+    app = launch()
+    wait(app, lambda: app.update_window and text in app.update_window.status.get())
+    assert app.update_window.link.winfo_ismapped() == link
+    assert not updates.installed
+    app.update_window.close()
+    assert not app.update_window
+
+
+def test_if_the_new_version_does_not_start_the_old_one_goes_on(launch, updates):
+    updates.found, updates.install_error = RELEASE, UpdateError()
+    app = launch()
+    wait(app, lambda: app.update_window and "could not be started" in app.update_window.status.get())
+    app.update_window.close()
+    assert not is_closed(app) and not app.preview.closed
+
+
+def switch_updates(app):
+    app.updates_allowed.set(not app.updates_allowed.get())
+    app.switch_updates()
+
+
+def test_the_checkbox_turns_updates_off_and_on(launch, updates, stick):
+    app = launch("no")
+    switch_updates(app)
+    assert answer_in(stick) == "yes"
+    rescan(app)
+    pause(app)
+    assert updates.checks == 0  # only at the next launch
+    switch_updates(app)
+    assert answer_in(stick) == "no"
+
+
+def test_turning_updates_off_during_the_check(launch, updates):
+    updates.found = RELEASE
+    updates.checking.clear()
+    app = launch()
+    switch_updates(app)
+    assert updates.stoppers[-1].stopped
+    updates.checking.set()
+    pause(app)
+    assert not app.update_window and not updates.installed
+
+
+def test_turning_updates_off_removes_the_button(launch, updates):
+    app, _ = found_while_busy(launch, updates, play_first)
+    switch_updates(app)
+    app.window.update()
+    assert not app.update_button.winfo_ismapped()
+
+
+def test_if_the_setting_cannot_be_saved_the_checkbox_goes_back(launch, updates, stick, errors):
+    app = launch("yes")
+    (stick / "config.json").write_text("{", encoding="utf-8")
+    switch_updates(app)
+    assert app.updates_allowed.get() and errors
+
+
+def test_leftovers_of_an_update_are_deleted_at_the_start(launch, stick):
+    old, part = stick / "Beatfinder.old.exe", part_in(stick)
+    old.touch()
+    part.touch()
+    app = launch("no")
+    wait(app, lambda: not old.exists())
+    assert not part.exists()

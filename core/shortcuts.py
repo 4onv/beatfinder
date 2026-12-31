@@ -1,4 +1,5 @@
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
 
 from core.dialogs import new_window, show_centered
@@ -23,7 +24,9 @@ SHORTCUTS = (
 )
 
 
-def show_shortcuts(parent: tk.Misc) -> tk.Toplevel:
+def show_shortcuts(
+        parent: tk.Misc, updates_allowed: tk.BooleanVar | None = None, on_switch: Callable[[], None] | None = None,
+) -> tk.Toplevel:
     """Without waiting for it to be closed, so that Beatfinder can be used beside it."""
     for window in parent.winfo_children():
         if window.winfo_class() == CLASS:
@@ -38,7 +41,12 @@ def show_shortcuts(parent: tk.Misc) -> tk.Toplevel:
         ttk.Label(window, text=effect, style="MutedBody.TLabel").grid(
             row=row, column=1, sticky="w", padx=(line * 2, 0), pady=(gap, 0))
     ttk.Label(window, text=f"Beatfinder {VERSION}", style="Muted.TLabel").grid(
-        row=len(SHORTCUTS), column=0, columnspan=2, sticky="w", pady=(line, 0))
+        row=len(SHORTCUTS), column=0, sticky="w", pady=(line, 0))
+    if updates_allowed:
+        ttk.Checkbutton(
+            window, text="Look for updates once a day", variable=updates_allowed, command=on_switch,
+            style="Toggle.TCheckbutton",
+        ).grid(row=len(SHORTCUTS), column=1, sticky="e", padx=(line * 2, 0), pady=(line, 0))
     for key in ("<Escape>", "<F1>"):
         window.bind(key, lambda _: window.destroy())
     show_centered(window, parent)
