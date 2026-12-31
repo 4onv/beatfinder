@@ -1,5 +1,7 @@
+import array
 import subprocess
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -124,3 +126,137 @@ def test_seek_outside_the_beat_does_not_fail(preview, beat, seconds):
     preview.seek(seconds)
     preview.stop()
     beat.unlink()
+
+
+RATE = 44100
+
+
+@pytest.fixture
+def counting(tmp_path):
+    """5 seconds in which the samples count up, so that every part of the beat can be recognized."""
+    path = tmp_path / "counting 120bpm.wav"
+    samples = array.array("h", (value for frame in range(RATE * 5) for value in (frame % 30000, frame // 30000)))
+    with wave.open(str(path), "wb") as file:
+        file.setnchannels(2)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes(samples.tobytes())
+    return path
+
+
+def heard(preview):
+    """The frames that are played, as numbers from the start of the beat."""
+    samples = array.array("h", preview._mixer.Channel(0).get_sound().get_raw())
+    return [low + high * 30000 for low, high in zip(samples[::2], samples[1::2])]
+
+
+def test_section_repeats(preview, beat):
+    preview.play(beat)
+    preview.loop(1, 1.5)
+    assert preview.position == pytest.approx(1, abs=0.1)
+    time.sleep(0.8)
+    assert preview.is_playing is True
+    assert preview.section == (1, 1.5)
+    assert 1 <= preview.position <= 1.5
+    assert preview.duration == pytest.approx(5, abs=0.05)
+
+
+def test_section_is_cut_exactly(preview, counting):
+    preview.play(counting)
+    preview.loop(1, 1.5)
+    assert heard(preview) == list(range(RATE, RATE * 3 // 2))
+
+
+def test_jump_inside_the_section_stays_in_it(preview, counting):
+    preview.play(counting)
+    preview.loop(1, 1.5)
+    preview.seek(1.2)
+    assert preview.section == (1, 1.5)
+    assert preview.position == pytest.approx(1.2, abs=0.1)
+    middle = round(RATE * 1.2)
+    assert heard(preview) == [*range(middle, RATE * 3 // 2), *range(RATE, middle)]
+
+
+def test_jump_outside_the_section_ends_it(preview, counting):
+    preview.play(counting)
+    preview.loop(1, 1.5)
+    preview.seek(3.25)
+    assert preview.section is None
+    assert preview.position == pytest.approx(3.25, abs=0.1)
+    assert heard(preview) == list(range(round(RATE * 3.25), RATE * 5))
+
+
+def test_beat_plays_on_to_its_end_after_a_section(preview, beat):
+    preview.play(beat)
+    preview.loop(4.3, 4.8)
+    preview.unloop()
+    assert preview.section is None
+    assert preview.is_playing is True
+    assert preview.position == pytest.approx(4.3, abs=0.1)
+    time.sleep(1.2)
+    assert preview.is_playing is False
+    assert (preview.position, preview.duration) == (0, 0)
+
+
+def test_another_section_replaces_the_first(preview, counting):
+    preview.play(counting)
+    preview.loop(1, 1.5)
+    preview.loop(2, 3)
+    assert preview.section == (2, 3)
+    assert heard(preview) == list(range(RATE * 2, RATE * 3))
+
+
+@pytest.mark.parametrize("seconds", [-5, 5, 99])
+def test_seek_outside_the_beat_after_a_section_does_not_fail(preview, beat, seconds):
+    preview.play(beat)
+    preview.loop(1, 1.5)
+    preview.seek(seconds)
+    assert preview.section is None
+    preview.stop()
+
+
+def test_stop_ends_the_section_and_releases_the_file(preview, beat):
+    preview.play(beat)
+    preview.loop(1, 1.5)
+    preview.stop()
+    assert preview.section is None
+    assert preview.is_playing is False
+    beat.unlink()
+
+
+def test_playing_again_starts_without_a_section(preview, beat):
+    preview.play(beat)
+    preview.loop(1, 1.5)
+    preview.play(beat)
+    assert preview.section is None
+    assert preview.position == pytest.approx(0, abs=0.2)
+    assert preview._mixer.Channel(0).get_busy() is False
+
+
+def test_section_that_cannot_be_loaded_leaves_the_beat_playing(preview, beat, monkeypatch):
+    preview.play(beat)
+    monkeypatch.setattr(preview, "_path", beat.with_name("gone.wav"))
+    with pytest.raises(PreviewError):
+        preview.loop(1, 1.5)
+    assert preview.section is None
+    assert preview.is_playing is True
+
+
+def test_volume_applies_to_a_section(preview, beat):
+    preview.set_volume(0.5)
+    preview.play(beat)
+    preview.loop(1, 1.5)
+    channel = preview._mixer.Channel(0)
+    assert channel.get_volume() == pytest.approx(0.5, abs=0.01)
+    preview.set_volume(0.25)
+    assert channel.get_volume() == pytest.approx(0.25, abs=0.01)
+    preview.seek(3)
+    assert channel.get_volume() == pytest.approx(0.25, abs=0.01)
+
+
+def test_section_without_a_playing_beat_does_nothing():
+    preview = Preview()
+    preview.loop(1, 2)
+    preview.unloop()
+    assert preview.section is None
+    assert preview.is_playing is False
