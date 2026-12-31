@@ -2,6 +2,8 @@
 
 Finds beats in a folder or on a USB stick by name, BPM and key, plays them and shows them in Explorer. You can mark beats with a star and tags. The program only reads your beats, it never changes them.
 
+![Beatfinder main window with the beat list, search and player](docs/previews_github/preview_beatfinder_v.1.2.0.png)
+
 ## Getting started
 
 You need Windows 10 or 11.
