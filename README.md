@@ -126,6 +126,7 @@ If a folder contains different beats, only a project with the title of the beat 
 | Enter or double-click | Show in Explorer |
 | Ctrl+A | Select all rows you can see |
 | Ctrl+C | Copy the selected files, to paste them with Ctrl+V into Explorer, Discord or a mail |
+| F1 | Show all keys and mouse gestures. The `Shortcuts` button at the top right does the same |
 
 Up and down also work after you click a button or type in a search field, without clicking the list again. `Ctrl+C` copies the selected beats, for a closed group that is the newest version. In a search field, `Ctrl+C` and `Ctrl+A` copy and select the text instead. Space and Enter always mean one beat: if several are selected, the one you clicked first. `R` works without selecting a beat first, except while the cursor is in a search field, where it types the letter.
 

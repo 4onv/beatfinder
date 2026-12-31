@@ -2727,6 +2727,17 @@ def test_tooltip_waits_until_the_mouse_rests(app):
     assert app.tooltip.text == ""
 
 
+def test_tooltip_opens_where_the_mouse_came_to_rest(app, short_delay):
+    row = app.tree.get_children()[0]
+    move_mouse(app, row, "name")
+    x, y = cell_center(app, row, "name")
+    app.tree.event_generate("<Motion>", x=x + 40, y=y + 5)
+    wait(app, lambda: app.tooltip.text)
+    app.window.update()
+    assert app.tooltip.window.winfo_rootx() == app.tree.winfo_rootx() + x + 40
+    assert app.tooltip.window.winfo_rooty() > app.tree.winfo_rooty() + y + 5
+
+
 def test_moving_within_a_cell_does_not_close_the_tooltip(app, short_delay):
     row = app.tree.get_children()[0]
     rest(app, row, "name")
@@ -2851,3 +2862,35 @@ def test_hide_button_is_highlighted_while_tags_are_hidden(app):
     assert app.hide_button.instate(["selected"])
     hide(app, 0)
     assert app.hide_button.instate(["!selected"])
+
+
+def shortcut_windows(app):
+    return [child for child in app.window.winfo_children() if isinstance(child, tk.Toplevel) and child.title() == "Shortcuts"]
+
+
+def test_f1_opens_the_shortcuts_once_and_the_music_goes_on(app):
+    press(app, "<Home>")
+    press(app, "<space>")
+    focus(app, app.name_entry)
+    app.name_entry.event_generate("<F1>")
+    app.window.update()
+    window, = shortcut_windows(app)
+    app.shortcuts_button.invoke()
+    assert shortcut_windows(app) == [window]
+    window.focus_force()
+    window.update()
+    window.event_generate("<Escape>")
+    app.window.update()
+    assert shortcut_windows(app) == []
+    assert app.preview.is_playing and app.preview.played == ["Gameboy 160bpm bmin"]
+    assert app.name.get() == ""
+
+
+def test_header_fits_into_the_smallest_window(app):
+    app.scan_status.set("1234 beats loaded · 2 folders could not be read")
+    app.unreadable_button.grid()
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    header = app.shortcuts_button.master
+    assert header.winfo_reqwidth() <= header.winfo_width()
+    assert app.shortcuts_button.winfo_x() >= app.unreadable_button.winfo_x() + app.unreadable_button.winfo_width()

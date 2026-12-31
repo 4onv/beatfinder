@@ -26,6 +26,7 @@ from core.project import belonging, newest_project, start_project
 from core.scanner import Beat, ScanError, ScanResult, scan
 from core.search import Query, is_hidden, parse_bpm_range, search
 from core.section import fit_section
+from core.shortcuts import show_shortcuts
 from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
@@ -125,6 +126,7 @@ class App:
         self.widths: dict[str, int] = {}  # the text in these columns is cut to so many pixels
         self.fit_job: str | None = None
         self.pointed = "", ""  # the row and column under the mouse
+        self.mouse = 0, 0  # on the screen
         self.tooltip_job: str | None = None
         self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
         self.scanning = False
@@ -168,6 +170,7 @@ class App:
             window.bind(f"<Control-{key}>", self._on_copy)
         for key in "aA":
             window.bind(f"<Control-{key}>", self._on_select_all)
+        window.bind("<F1>", lambda _: show_shortcuts(window))
         window.bind("<<ComboboxSelected>>", self._on_choice)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
@@ -196,6 +199,8 @@ class App:
         self.unreadable_button = ttk.Button(header, text="Show folders", command=self.show_unreadable_folders)
         self.unreadable_button.grid(row=0, column=2, padx=(line // 2, 0))
         self.unreadable_button.grid_remove()
+        self.shortcuts_button = ttk.Button(header, text="Shortcuts", command=lambda: show_shortcuts(window))
+        self.shortcuts_button.grid(row=0, column=3, padx=(line // 2, 0))
 
         self._build_fields(line).grid(row=1, column=0, sticky="ew", padx=side, pady=(round(line * 0.7), line))
         self._build_table(line).grid(row=2, column=0, sticky="nsew", padx=side)
@@ -778,23 +783,23 @@ class App:
 
     def _on_motion(self, event: tk.Event) -> None:
         self._move_tag("hover", self.tree.identify_row(event.y))
+        self.mouse = event.x_root, event.y_root
         cell = self._cell(event)
         if cell != self.pointed:
             self._hide_tooltip()
             self.pointed = cell
             if self._full_text(*cell):
-                x, y = event.x_root, event.y_root
-                self.tooltip_job = self.window.after(TOOLTIP_DELAY_MS, lambda: self._show_tooltip(x, y))
+                self.tooltip_job = self.window.after(TOOLTIP_DELAY_MS, self._show_tooltip)
 
     def _on_leave(self, _) -> None:
         self._move_tag("hover", "")
         self._hide_tooltip()
         self.pointed = "", ""
 
-    def _show_tooltip(self, x: int, y: int) -> None:
+    def _show_tooltip(self) -> None:
         self.tooltip_job = None
         if text := self._full_text(*self.pointed):
-            self.tooltip.show(text, x, y)
+            self.tooltip.show(text, *self.mouse)
 
     def _hide_tooltip(self) -> None:
         """The cell stays the same, so the tooltip only comes back after the mouse was somewhere else."""
