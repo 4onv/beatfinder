@@ -11,6 +11,7 @@ class ConfigError(Exception):
 class Config:
     beats_folder: str = ""
     beats_drive: str = ""
+    check_for_updates: str = ""  # not asked yet, otherwise "yes" or "no"
     search_folders: list[str]
     exclude_folders: list[str]
     extensions: list[str]
@@ -38,12 +39,22 @@ def load_config(path: Path) -> Config:
             raise ConfigError(f'"{key}" in config.json must be a list of texts.')
         values[key] = value
     values["extensions"] = [extension.strip().lstrip(".").lower() for extension in values["extensions"]]
+    if values["check_for_updates"] not in ("", "yes"):
+        values["check_for_updates"] = "no"
     return Config(**values)
 
 
 def remember_beats_folder(path: Path, folder: Path, drive: str) -> None:
+    _remember(path, beats_folder=folder.as_posix(), beats_drive=drive)
+
+
+def remember_updates(path: Path, allowed: bool) -> None:
+    _remember(path, check_for_updates="yes" if allowed else "no")
+
+
+def _remember(path: Path, **changes: str) -> None:
     data = _read(path) if path.exists() else {}
-    _write(path, asdict(DEFAULT_CONFIG) | data | {"beats_folder": folder.as_posix(), "beats_drive": drive})
+    _write(path, asdict(DEFAULT_CONFIG) | data | changes)
 
 
 def _read(path: Path) -> dict:

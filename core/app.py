@@ -1,17 +1,19 @@
 import ctypes
+import os
 import queue
 import random
 import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from core.clipboard import copy_files
-from core.config import Config, ConfigError, load_config, remember_beats_folder
-from core.dialogs import ask_tag
+from core.config import Config, ConfigError, load_config, remember_beats_folder, remember_updates
+from core.dialogs import ask_tag, is_blocked
 from core.dragging import drag_files
 from core.explorer import show_in_explorer
 from core.fingerprint import KnownFile
@@ -32,6 +34,12 @@ from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
 )
 from core.tooltip import Tooltip
+from core.update import (
+    PROJECT, Release, Stopper, UpdateError, WriteProtected, check, delete_old, delete_part, download, install, part_of,
+    running_program,
+)
+from core.update_window import UpdateWindow, ask_for_updates
+from core.version import VERSION
 from core.waveform import Waveform, WaveformBar
 
 TITLE = "Beatfinder"
@@ -45,6 +53,7 @@ MOST_WAVEFORMS = 200  # are remembered
 TOOLTIP_DELAY_MS = 500
 CLICK_PIXELS = 4  # a shorter movement with the right button on the progress bar is a click
 START_VOLUME = 0.7
+CLOSING_SECONDS = 2  # for a download to stop
 PRELOAD_DELAY_MS = 100
 MOST_FOLDERS_SHOWN = 20  # a longer message would not fit on the screen
 SHIFT, CONTROL = 0x0001, 0x0004  # in event.state
@@ -57,6 +66,9 @@ ALL_TAGS = "All tags"
 NEW_TAG = "New tag…"
 NO_TAGS = "No tags yet"
 TAG_NAME_TAKEN = f'"{ALL_TAGS}" is already used by the filter. Please choose another name.'
+NOT_DOWNLOADED = "The new version could not be downloaded. Beatfinder stays as it is and tries again another day."
+NOT_REPLACED = "The new version could not be started. Beatfinder stays as it is."
+NOT_WRITABLE = "This folder is write-protected, so Beatfinder cannot replace itself. You can download the new version yourself."
 NOT_USED = "\u2003"  # as wide as ✓
 
 PLAYING_MARK = "▶"
@@ -98,8 +110,12 @@ def format_time(seconds: float) -> str:
 
 
 class App:
-    def __init__(self, window: tk.Tk | tk.Toplevel, root: Path | None, config_path: Path, preview: Preview) -> None:
+    def __init__(
+            self, window: tk.Tk | tk.Toplevel, root: Path | None, config_path: Path, preview: Preview,
+            program: Path | None = None,
+    ) -> None:
         self.window = window
+        self.program = program  # the .exe that updates itself. Without it, there is nothing about updates.
         self.root = root
         self.config_path = config_path
         self.preview = preview
@@ -136,6 +152,12 @@ class App:
         self.zip_results: queue.Queue[Exception | None] = queue.Queue()
         self.search_job: str | None = None
         self.menu: tk.Menu | None = None
+        self.closed = False
+        self.update_checked = False  # or not wanted before the next start
+        self.found_update: Release | None = None  # until it is installed or refused
+        self.update_stopper = Stopper()  # of the running check or download
+        self.update_thread: threading.Thread | None = None
+        self.update_window: UpdateWindow | None = None
         self.hidden_tags: frozenset[str] = frozenset()  # in casefold
         self.scan_results: queue.Queue[tuple[Path | None, ScanResult | Exception | None, FileCheck]] = queue.Queue()
 
@@ -149,6 +171,7 @@ class App:
         self.volume = tk.DoubleVar(window, START_VOLUME)
         self.loop = tk.BooleanVar(window)
         self.autoplay = tk.BooleanVar(window)
+        self.updates_allowed = tk.BooleanVar(window)
         self.status = tk.StringVar(window)
         self.filter_summary = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
@@ -172,12 +195,15 @@ class App:
             window.bind(f"<Control-{key}>", self._on_copy)
         for key in "aA":
             window.bind(f"<Control-{key}>", self._on_select_all)
-        window.bind("<F1>", lambda _: show_shortcuts(window))
+        window.bind("<F1>", lambda _: self.show_shortcuts())
         window.bind("<<ComboboxSelected>>", self._on_choice)
         self.name_entry.focus_set()
         window.after_idle(self.rescan)
         window.after(PREVIEW_POLL_MS, self._watch_preview)
         self.scanning = True
+        if program:
+            delete_part(program)
+            threading.Thread(target=delete_old, args=(program,), daemon=True).start()
 
     def _build(self) -> None:
         window = self.window
@@ -201,8 +227,11 @@ class App:
         self.unreadable_button = ttk.Button(header, text="Show folders", command=self.show_unreadable_folders)
         self.unreadable_button.grid(row=0, column=2, padx=(line // 2, 0))
         self.unreadable_button.grid_remove()
-        self.shortcuts_button = ttk.Button(header, text="Shortcuts", command=lambda: show_shortcuts(window))
-        self.shortcuts_button.grid(row=0, column=3, padx=(line // 2, 0))
+        self.update_button = ttk.Button(header, command=self.start_update)
+        self.update_button.grid(row=0, column=3, padx=(line // 2, 0))
+        self.update_button.grid_remove()
+        self.shortcuts_button = ttk.Button(header, text="Shortcuts", command=self.show_shortcuts)
+        self.shortcuts_button.grid(row=0, column=4, padx=(line // 2, 0))
 
         self._build_fields(line).grid(row=1, column=0, sticky="ew", padx=side, pady=(round(line * 0.7), line))
         self._build_table(line).grid(row=2, column=0, sticky="nsew", padx=side)
@@ -406,6 +435,9 @@ class App:
             self._finish_scan(f"{self._loaded()} · Problem with config.json")
             self._show_error(str(error))
             return
+        self.updates_allowed.set(self.config.check_for_updates == "yes")
+        if self.updates_allowed.get():
+            self._check_for_updates()
         threading.Thread(target=self._scan, args=(self.config,), daemon=True).start()
         self.window.after(QUEUE_POLL_MS, self._collect_scan)
 
@@ -454,6 +486,8 @@ class App:
         self._remember_files(self.beats)
         if problem:
             self._show_error(problem)
+        if self.program and not self.config.check_for_updates and not self.folder_problem and not self._is_busy():
+            self._ask_for_updates()
 
     def _remember_files(self, beats: list[Beat]) -> None:
         """Marked beats can only be found under a new name if their files were read before."""
@@ -866,7 +900,8 @@ class App:
         number = len(self.tree.selection())
         text = f"Saving {count(self.saving, 'beat', 'beats')}…" if self.saving else f"{number} selected"
         self.selected_count.configure(text=text)
-        self.zip_button.state(["disabled" if self.saving else "!disabled"])
+        for button in (self.zip_button, self.update_button):
+            button.state(["disabled" if self.saving else "!disabled"])
         for widget in (self.selected_count, self.zip_button):
             if self.saving or number > 1:
                 widget.grid()
@@ -1197,7 +1232,136 @@ class App:
             self._show_error(f"{title} no longer there:\n{shorten(missing)}")
         return not missing
 
+    def show_shortcuts(self) -> None:
+        if self.program:
+            show_shortcuts(self.window, self.updates_allowed, self.switch_updates)
+        else:
+            show_shortcuts(self.window)
+
+    def switch_updates(self) -> None:
+        allowed = self.updates_allowed.get()
+        if not self._remember_updates(allowed):
+            self.updates_allowed.set(not allowed)
+        elif allowed:
+            self.update_checked = True  # only at the next start
+        else:
+            self.update_stopper.stop()
+            self.found_update = None
+            self.update_button.grid_remove()
+
+    def _ask_for_updates(self) -> None:
+        allowed = ask_for_updates(self.window)
+        if self.closed:
+            return  # together with the question, that is no answer
+        if self._remember_updates(allowed) and allowed:
+            self.updates_allowed.set(True)
+            self._check_for_updates()
+
+    def _remember_updates(self, allowed: bool) -> bool:
+        try:
+            remember_updates(self.config_path, allowed)
+        except ConfigError as error:
+            self._show_error(str(error))
+            return False
+        if self.config:  # missing if config.json had a mistake at the start
+            self.config = replace(self.config, check_for_updates="yes" if allowed else "no")
+        return True
+
+    def _check_for_updates(self) -> None:
+        if not self.program or self.update_checked:
+            return
+        self.update_checked = True
+        stopper = self.update_stopper = Stopper()
+        found: list[Release | None] = []
+
+        def ask() -> None:
+            found.append(check(self.config_path.with_name("update.json"), VERSION, date.today(), stopper))
+
+        def finish() -> None:
+            if not found or not found[0] or stopper.stopped:
+                return
+            self.found_update = found[0]
+            self.update_button.configure(text=f"Update to {self.found_update.version}")
+            if self._is_busy():
+                self.update_button.grid()
+            else:
+                self.start_update()
+
+        self._run_update(ask, finish)
+
+    def _run_update(self, work: Callable[[], None], finish: Callable[[], None], look: Callable[[], None] = lambda: None) -> None:
+        thread = self.update_thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+
+        def collect() -> None:
+            if thread.is_alive():
+                look()
+                self.window.after(QUEUE_POLL_MS, collect)
+            else:
+                finish()
+
+        self.window.after(QUEUE_POLL_MS, collect)
+
+    def _is_busy(self) -> bool:
+        """Nothing may appear or restart now without a click."""
+        return bool(self.playing or self.saving or self.window.state() == "iconic" or is_blocked(self.window))
+
+    def start_update(self) -> None:
+        release = self.found_update
+        if not release or self.saving or self.update_window:
+            return
+        self.found_update = None
+        self.update_button.grid_remove()
+        stopper = self.update_stopper = Stopper()
+        received = 0
+        errors: list[Exception] = []
+
+        def count_bytes(number: int) -> None:
+            nonlocal received
+            received = number
+
+        def load() -> None:
+            try:
+                download(release, part_of(self.program), stopper, count_bytes)
+            except Exception as error:  # without a result the window would wait forever
+                errors.append(error)
+
+        def close_window() -> None:
+            self.update_window = None
+            stopper.stop()
+
+        def look() -> None:
+            if self.update_window and received:
+                self.update_window.show_progress(received, release.size)
+
+        def finish() -> None:
+            if stopper.stopped:
+                delete_part(self.program)  # it may have been complete already
+            elif not errors:
+                self._restart(release)
+            elif isinstance(errors[0], WriteProtected):
+                self.update_window.show_failure(NOT_WRITABLE, lambda: os.startfile(f"{PROJECT}/releases/latest"))
+            else:
+                self.update_window.show_failure(NOT_DOWNLOADED)
+
+        self.update_window = UpdateWindow(self.window, VERSION, release.version, close_window)
+        self._run_update(load, finish, look)
+
+    def _restart(self, release: Release) -> None:
+        """After install, this program can no longer load modules, so it has to end at once."""
+        self.update_window.show_restart()
+        try:
+            install(release.version, self.program, self.config_path.with_name("update.json"), sys.argv[1:], TITLE)
+        except UpdateError:
+            self.update_window.show_failure(NOT_REPLACED)
+        else:
+            self.close()
+
     def close(self) -> None:
+        self.closed = True
+        self.update_stopper.stop()
+        if self.update_thread:
+            self.update_thread.join(CLOSING_SECONDS)  # deletes what it has downloaded
         self.preview.close()
         self.window.destroy()
 
@@ -1393,7 +1557,7 @@ def run(root: Path | None, config_path: Path) -> None:
     window = tk.Tk()
     window.withdraw()  # otherwise the title bar flashes white
     preview = Preview()
-    App(window, root, config_path, preview)
+    App(window, root, config_path, preview, running_program())
     window.update_idletasks()
     darken_title_bar(window)
     window.deiconify()

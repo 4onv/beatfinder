@@ -144,6 +144,22 @@ The bar at the bottom shows how far the beat has played. Click it to jump to a p
 
 If Windows cannot read a folder, for example because the USB stick is damaged or access is denied, Beatfinder still lists all other beats. The top right then says how many folders could not be read, and `Show folders` lists them. If the whole stick disappears during the search, Beatfinder tells you instead of showing half a list.
 
+## Updates and privacy
+
+`Beatfinder.exe` can update itself. It asks once whether it may. Until you say `Yes`, it does not use the internet at all. You can change your answer at any time: `Shortcuts` → `Look for updates once a day`.
+
+If you allow it, Beatfinder looks for a new official release when you start it, at most once a day. If there is one, it downloads it, checks it and restarts. Your stars, tags and settings stay. `Not now` stops the download until another day. While a beat plays or a dialog is open, nothing is interrupted: a button `Update to …` appears at the top instead.
+
+- **Where it connects:** only to GitHub (`api.github.com`, `github.com` and `githubusercontent.com`), with the `curl.exe` of Windows.
+- **What GitHub receives:** your IP address, as with any website, and the program name `Beatfinder`. GitHub also counts downloads. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- **What is never sent:** your name, an ID, the installed version, or anything about your beats, folders and tags.
+- **What is saved:** your answer in `config.json`, and the date of the last check and the last installed version in `update.json`. You can delete `update.json` at any time.
+- **Safety:** a download is only started if its size and SHA-256 checksum match what GitHub reports. Beta versions and older versions are never installed.
+
+During an update, the old version stays next to the new one as `Beatfinder.old.exe` until the new one has started. If the new one ever fails to start, delete it and rename the old one back to `Beatfinder.exe`.
+
+If you use the project files, Beatfinder never looks for updates. Use `git pull` or download the project again.
+
 ## Settings in `config.json`
 
 You do not have to change anything here. Beatfinder creates the file on the first start, next to `Beatfinder.exe` (or next to `main.py`). To go back to the default settings, delete it. After a change, click `Rescan`.
@@ -151,6 +167,7 @@ You do not have to change anything here. Beatfinder creates the file on the firs
 | Setting | Default | Meaning |
 |---|---|---|
 | `beats_folder`, `beats_drive` | empty | Where your beats are. The `Beat folder…` button sets both. If you change `beats_folder` by hand, set `beats_drive` to `""` and write the path with `/`, such as `D:/Music`. |
+| `check_for_updates` | empty | `yes` or `no`, only for `Beatfinder.exe`. Empty means that it has not asked yet, see [Updates and privacy](#updates-and-privacy). |
 | `search_folders` | `[]` | Search only these folders inside the beat folder, such as `["Beats", "Collabs"]`. Empty means everything. |
 | `exclude_folders` | `Backup`, `Samples`, `Stem*`, `Vocal Stems`, `Recorded` | Subfolders to skip, no matter how deep. Case, spaces and symbols do not matter: `FL25 Beats` matches `FL 25 Beats`, but not `FL 25.2 Beats`. With `*` at the end, the beginning counts: `Stem*` also matches `!STEMS OLD`. |
 | `extensions` | `mp3`, `wav`, `flac`, `ogg` | File types. If files with the same name were changed at most 10 minutes apart, the first type in the list wins. Otherwise the newest file wins. |

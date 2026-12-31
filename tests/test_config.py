@@ -2,11 +2,12 @@ import json
 
 import pytest
 
-from core.config import ConfigError, load_config, remember_beats_folder
+from core.config import ConfigError, load_config, remember_beats_folder, remember_updates
 
 DEFAULTS = {
     "beats_folder": "",
     "beats_drive": "",
+    "check_for_updates": "",
     "search_folders": [],
     "exclude_folders": ["Backup", "Samples", "Stem*", "Vocal Stems", "Recorded"],
     "extensions": ["mp3", "wav", "flac", "ogg"],
@@ -86,3 +87,22 @@ def test_remembering_the_folder_never_overwrites_a_broken_file(tmp_path):
 def test_folder_without_write_access_is_a_config_error(tmp_path):
     with pytest.raises(ConfigError, match="Move Beatfinder"):
         load_config(tmp_path / "missing" / "config.json")
+
+
+@pytest.mark.parametrize("content, expected", [
+    ("{}", ""), ('{"check_for_updates": "yes"}', "yes"), ('{"check_for_updates": "no"}', "no"),
+    ('{"check_for_updates": ""}', ""), ('{"check_for_updates": "always"}', "no"), ('{"check_for_updates": "YES"}', "no"),
+])
+def test_only_a_clear_yes_allows_updates(tmp_path, content, expected):
+    path = tmp_path / "config.json"
+    path.write_text(content, encoding="utf-8")
+    assert load_config(path).check_for_updates == expected
+
+
+@pytest.mark.parametrize("allowed, expected", [(True, "yes"), (False, "no")])
+def test_remembering_the_answer_keeps_the_other_settings(tmp_path, allowed, expected):
+    path = tmp_path / "config.json"
+    path.write_text('{"beats_folder": "F:/Beats", "note": "mine"}', encoding="utf-8")
+    remember_updates(path, allowed)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert (data["check_for_updates"], data["beats_folder"], data["note"]) == (expected, "F:/Beats", "mine")
