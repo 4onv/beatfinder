@@ -40,7 +40,9 @@ class SilentPreview:
         if self.section and not self.section[0] <= seconds < self.section[1]:
             self.section = None
 
-    def waveform(self, path):
+    def waveform(self, path, wanted=lambda: True):
+        if not wanted():
+            return None
         self.asked.append(path.stem)
         return self.waveforms.get(path.stem)
 
@@ -1272,8 +1274,8 @@ def test_late_waveform_of_another_beat_is_not_shown(seen):
     ready = threading.Event()
     load = seen.preview.waveform
 
-    def slow(path):
-        waveform = load(path)
+    def slow(path, wanted):
+        waveform = load(path, wanted)
         if path.stem == GEHT:
             ready.wait(3)
         return waveform
@@ -1286,6 +1288,72 @@ def test_late_waveform_of_another_beat_is_not_shown(seen):
     ready.set()
     let_time_pass(seen)
     assert seen.waveform.duration == 200
+
+
+def test_known_waveform_is_shown_at_once(seen):
+    first, second, _ = seen.tree.get_children()
+    seen.tree.selection_set(second)
+    wait(seen, lambda: seen.waveform and seen.waveform.duration == 100)
+    seen.tree.selection_set(first)
+    seen.window.update()
+    assert seen.waveform and seen.waveform.duration == 200
+    assert max(bar_heights(seen)) > 4
+    let_time_pass(seen)
+    assert seen.preview.asked == [GAMEBOY, GEHT]
+
+
+def test_only_so_many_waveforms_are_remembered(seen, monkeypatch):
+    monkeypatch.setattr(app_module, "MOST_WAVEFORMS", 1)
+    first, second, _ = seen.tree.get_children()
+    for row in (second, first):
+        seen.tree.selection_set(row)
+        seen.window.update()
+        wait(seen, lambda: seen.waveform)
+    assert seen.preview.asked == [GAMEBOY, GEHT, GAMEBOY]
+
+
+def test_beat_that_was_exported_again_gets_a_new_waveform(seen, stick):
+    seen.preview.waveforms[GAMEBOY] = Waveform([1.0], 180)
+    add_beat(stick, GAMEBOY, -1)
+    rescan(seen)
+    seen.tree.selection_set(seen.tree.get_children()[0])
+    wait(seen, lambda: seen.waveform and seen.waveform.duration == 180)
+    assert seen.preview.asked == [GAMEBOY, GAMEBOY]
+
+
+def test_returning_to_a_beat_that_is_still_loading_shows_it_without_loading_it_twice(app):
+    app.preview.waveforms = {GAMEBOY: Waveform([0.5, 1.0], 200), GEHT: Waveform([1.0, 0.5], 100)}
+    first, second, _ = app.tree.get_children()
+    one_at_a_time, ready = threading.Lock(), threading.Event()  # like the real preview
+    load = app.preview.waveform
+
+    def slow(path, wanted):
+        with one_at_a_time:
+            waveform = load(path, wanted)
+            ready.wait(3)
+            return waveform
+
+    app.preview.waveform = slow
+    app.tree.selection_set(first)
+    wait(app, lambda: app.preview.asked)
+    for row in (second, first):
+        app.tree.selection_set(row)
+        let_time_pass(app)
+    assert app.waveform is None
+    ready.set()
+    wait(app, lambda: app.waveform)
+    let_time_pass(app)
+    assert app.waveform.duration == 200
+    assert max(bar_heights(app)) > 4
+    assert app.preview.asked == [GAMEBOY]
+
+
+def test_beat_without_a_waveform_is_asked_again(seen):
+    first, second, third = seen.tree.get_children()
+    for row in (third, first, third):
+        seen.tree.selection_set(row)
+        let_time_pass(seen)
+    assert seen.preview.asked == [GAMEBOY, LOS, LOS]
 
 
 def test_beat_without_a_waveform_has_flat_bars(app):

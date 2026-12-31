@@ -41,6 +41,7 @@ PREVIEW_POLL_MS = 100
 LOOP_POLL_MS = 10  # near the end of a beat, for a short pause before Loop starts it again
 NEAR_END = 0.2  # seconds. Redrawing takes too long to look that often all the time.
 WAVEFORM_DELAY_MS = 150  # nothing is loaded for beats that are only passed with the arrow keys
+MOST_WAVEFORMS = 200  # are remembered
 TOOLTIP_DELAY_MS = 500
 CLICK_PIXELS = 4  # a shorter movement with the right button on the progress bar is a click
 START_VOLUME = 0.7
@@ -119,7 +120,9 @@ class App:
         self.marked: tuple[float, float] | None = None  # shown until the button is released
         self.shown: Beat | None = None  # in the player
         self.waveform: Waveform | None = None  # of the shown beat, once it is loaded
+        self.waveforms: dict[Beat, Waveform] = {}  # an exported beat has another date or size, so it is another beat
         self.waveform_job: str | None = None
+        self.waveform_request: threading.Event | None = None  # the newest one, set once it is answered
         self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
         self.clicked_in_selection = ""  # this row alone is selected on release, unless the selection is dragged
         self.widths: dict[str, int] = {}  # the text in these columns is cut to so many pixels
@@ -876,27 +879,41 @@ class App:
             self.window.after_cancel(self.waveform_job)
             self.waveform_job = None
         if not beat:
+            self.waveform_request = None
             return
-        result = queue.SimpleQueue()
+        answered = self.waveform_request = threading.Event()
+
+        def wanted() -> bool:
+            return answered is self.waveform_request and beat not in self.waveforms
+
+        def measure() -> None:
+            if waveform := self.preview.waveform(beat.path, wanted):
+                self._remember_waveform(beat, waveform)  # even if it is late, the beat may be shown again
+            answered.set()
 
         def load() -> None:
             self.waveform_job = None
-            threading.Thread(target=lambda: result.put(self.preview.waveform(beat.path)), daemon=True).start()
-            take()
+            if wanted():
+                threading.Thread(target=measure, daemon=True).start()
 
         def take() -> None:
-            if beat != self.shown:
+            if answered is not self.waveform_request:
                 return
-            try:
-                self.waveform = result.get_nowait()
-            except queue.Empty:
-                self.window.after(QUEUE_POLL_MS, take)
-                return
+            is_last_look = answered.is_set()
+            self.waveform = self.waveforms.get(beat)  # an earlier request may have found it as well
             if self.waveform:
                 self.progress_bar.show_peaks(self.waveform.peaks)
                 self._update_progress()
+            elif not is_last_look:
+                self.window.after(QUEUE_POLL_MS, take)
 
         self.waveform_job = self.window.after(WAVEFORM_DELAY_MS, load)
+        take()
+
+    def _remember_waveform(self, beat: Beat, waveform: Waveform) -> None:
+        self.waveforms[beat] = waveform
+        for oldest in list(self.waveforms)[:-MOST_WAVEFORMS]:
+            self.waveforms.pop(oldest, None)
 
     def _duration(self) -> float:
         if self.playing:

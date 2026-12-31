@@ -2,6 +2,7 @@ import ctypes
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from core.waveform import Waveform, measure
@@ -103,10 +104,12 @@ class Preview:
             self._mixer = pygame.mixer
             return pygame
 
-    def waveform(self, path: Path) -> Waveform | None:
-        """None if the beat cannot be read. Takes a moment, so it is meant for a thread."""
+    def waveform(self, path: Path, wanted: Callable[[], bool] = lambda: True) -> Waveform | None:
+        """None if the beat cannot be read, or is not wanted any more once it is its turn.
+
+        Takes a moment, so it is meant for a thread."""
         with self._measuring:
-            if self._closed:
+            if self._closed or not wanted():
                 return None
             try:
                 pygame = self._open()
@@ -210,9 +213,9 @@ class Preview:
                 self._loaded.channel.set_volume(value)
 
     def close(self) -> None:
+        self._closed = True  # first, so that only the beat that is being read has to be waited for
         self.stop()
         with self._measuring:
-            self._closed = True
             if self._mixer:
                 self._mixer.quit()
 

@@ -30,6 +30,34 @@ def beat(tmp_path):
     return path
 
 
+class Decoder:
+    """Notes which files are decoded, and can hold one up as if it was long."""
+
+    def __init__(self, sound):
+        self._sound = sound
+        self.files = []
+        self.started = threading.Event()
+        self.go_on = threading.Event()
+        self.go_on.set()
+
+    def __call__(self, *file, **options):
+        if file:
+            self.files.append(file[0])
+            self.started.set()
+            self.go_on.wait(5)
+        return self._sound(*file, **options)
+
+
+@pytest.fixture
+def decoder(preview, monkeypatch):
+    import pygame
+
+    decoder = Decoder(pygame.mixer.Sound)
+    monkeypatch.setattr(pygame.mixer, "Sound", decoder)
+    yield decoder
+    decoder.go_on.set()  # the preview waits for it when it is closed
+
+
 def test_plays_and_stops(preview, beat):
     assert preview.is_playing is False
     preview.play(beat)
@@ -330,6 +358,27 @@ def test_no_waveform_without_an_audio_device(monkeypatch, beat):
     preview = Preview()
     assert preview.waveform(beat) is None
     preview.close()
+
+
+def test_waveform_that_nobody_wants_any_more_is_not_decoded(preview, beat, decoder):
+    assert preview.waveform(beat, lambda: False) is None
+    assert decoder.files == []
+
+
+def test_closing_does_not_decode_the_beats_that_still_wait(preview, beat, decoder):
+    decoder.go_on.clear()
+    threads = [threading.Thread(target=preview.waveform, args=(beat,)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    assert decoder.started.wait(5)
+    closing = threading.Thread(target=preview.close)
+    closing.start()
+    time.sleep(0.1)  # until it waits as well
+    decoder.go_on.set()
+    for thread in [*threads, closing]:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert decoder.files == [beat]
 
 
 def test_closing_waits_for_a_waveform(preview, beat):

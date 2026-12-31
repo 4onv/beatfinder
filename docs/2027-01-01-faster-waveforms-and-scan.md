@@ -48,19 +48,19 @@ Not worth changing: the search. A full refresh of the list takes 0.05 s with 1,0
 **How:**
 - `waveform` calls `wanted()` once it has the `_measuring` lock, and returns `None` without decoding if nobody needs the result any more.
 - `close` sets `_closed` **before** it waits for the lock, so that waiting threads give up at once. The one that is decoding still finishes.
-- In `App._load_waveform`, every request gets its own identity (the `result` queue is enough). `wanted` means "this is still the newest request". Comparing beats is not enough for A → B → A.
+- In `App._load_waveform`, every request gets its own identity (a `threading.Event` is enough). `wanted` means "this is still the newest request". Comparing beats is not enough for A → B → A.
 - A waveform that arrives late is remembered too, and shown if its beat is in the player again. Otherwise A → B → A would decode A twice and show it later than today. The newer request is then no longer wanted.
 - `App` remembers finished waveforms by `Beat`, at most 200, and drops the oldest. `Beat` contains date and size, so a changed file counts as a new one. A known waveform appears at once, without `WAVEFORM_DELAY_MS`.
 - Do not remember `None`, the stick may be back later.
 
-- [ ] Tests:
+- [x] Tests:
   - `wanted` returns `False`: result is `None` and `pygame.mixer.Sound` is never called
   - several threads wait while one is decoding, then `close()`: no other beat is decoded
   - going back to a beat shows its waveform at once, and `preview.asked` contains it only once
   - the same path with another date is asked again
   - A → B → A while the first A is still loading: the waveform of A is shown as soon as the first request has it, stays, and A is not decoded again
   - a beat without a waveform is asked again the next time
-- [ ] See them fail, implement, see them pass, commit
+- [x] See them fail, implement, see them pass, commit
 
 ### Task 2: Decode during the right-drag
 
