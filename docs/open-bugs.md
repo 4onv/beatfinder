@@ -25,4 +25,3 @@ Then in the new `dist\Beatfinder.exe`:
 ## Good to know for later changes
 
 - **Never change `normalize` or what `parse_name` returns** without carrying over the old entries. Both are part of the entries in `marks.json` (`märchen|140|gmin`, `x|92|gmin`), so stars and tags would be lost. `normalize` also decides which folders `exclude_folders` skips.
-- **Known test problem:** `test_autoplay_skips_the_versions_of_a_closed_group` can fail, depending on whether the test window gets the keyboard focus. With the focus, a beat is selected. If a rescan then makes it an older version, its group opens so that the selection stays visible.

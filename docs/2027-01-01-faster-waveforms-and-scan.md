@@ -114,17 +114,17 @@ First look on 2026-12-31, without unplugging the stick (FAT32), so Windows may h
 
 **Files:** create `core/version.py`; modify `core/shortcuts.py`, `Beatfinder.spec`, `tests/test_shortcuts.py`, `README.md`
 
-- [ ] `VERSION = "1.2.1"` in `core/version.py`, the only place for it
-- [ ] Show `Beatfinder 1.2.1` in muted text at the bottom of the Shortcuts window. `test_the_window_shows_every_shortcut` compares all texts, so extend it
-- [ ] Give the `.exe` the same version, visible in Windows under Properties → Details
-- [ ] One sentence in the README, commit
+- [x] `VERSION = "1.2.1"` in `core/version.py`, the only place for it
+- [x] Show `Beatfinder 1.2.1` in muted text at the bottom of the Shortcuts window. `test_the_window_shows_every_shortcut` compares all texts, so extend it
+- [x] Give the `.exe` the same version, visible in Windows under Properties → Details
+- [x] One sentence in the README, commit
 
 ### Task 5: Tests on GitHub
 
 **Files:** create `.github/workflows/tests.yml`; maybe modify `tests/test_app.py`
 
-- [ ] Run `pytest` on `windows-latest` with Python 3.13, which the setup installs, and 3.15, on every push and pull request. The runner has no sound card, so set `SDL_AUDIODRIVER=dummy`
-- [ ] Make `test_autoplay_skips_the_versions_of_a_closed_group` independent of the focus, then remove its note from `docs/open-bugs.md`
+- [x] Run `pytest` on `windows-latest` with Python 3.13, which the setup installs, and 3.15, on every push and pull request. The runner has no sound card, so set `SDL_AUDIODRIVER=dummy`
+- [x] Make `test_autoplay_skips_the_versions_of_a_closed_group` independent of the focus, then remove its note from `docs/open-bugs.md`
 - [ ] It only runs after a push, so ask me before pushing the branch
 - [ ] If tests that need the focus or real sound cannot run there, skip them only on GitHub and list them here. Do not spend long on this
 - [ ] Commit

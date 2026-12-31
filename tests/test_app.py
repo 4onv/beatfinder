@@ -996,6 +996,7 @@ def test_autoplay_follows_the_search_and_the_order(autoplay):
 
 
 def test_autoplay_skips_the_versions_of_a_closed_group(autoplay, versions):
+    autoplay.tree.item(versions, open=False)  # with the keyboard focus a beat was selected, and the scan opened its group
     play_row(autoplay, versions)
     end_beat(autoplay)
     assert autoplay.preview.played == ["Gameboy 160bpm bmin_3", "was geht 140bpm gmin"]
