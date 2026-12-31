@@ -1,4 +1,5 @@
 import os
+import time
 import zipfile
 
 import pytest
@@ -28,11 +29,20 @@ def test_contains_exactly_the_files_without_folders(tmp_path, beats):
     assert not (tmp_path / "Beats.zip.tmp").exists()
 
 
-@pytest.mark.parametrize("modified", [0, -1e9, 1e10])  # 1970, 1938 and 2286
-def test_dates_a_zip_cannot_store_do_not_matter(tmp_path, beats, modified):
+@pytest.mark.parametrize("modified, stored", [(0, 1980), (-1e9, 1980), (1e10, 2107), (1e11, 2107)])  # 1970, 1938, 2286, 5138
+def test_dates_a_zip_cannot_store_do_not_matter(tmp_path, beats, modified, stored):
     os.utime(beats[0], (modified, modified))
     save_package(tmp_path / "Beats.zip", beats)
-    assert len(contents(tmp_path / "Beats.zip")) == 2
+    assert contents(tmp_path / "Beats.zip") == {file.name: file.read_bytes() for file in beats}
+    with zipfile.ZipFile(tmp_path / "Beats.zip") as package:
+        assert package.infolist()[0].date_time[0] == stored
+
+
+def test_keeps_the_date_of_a_beat(tmp_path, beats):
+    os.utime(beats[0], (1e9, 1e9))
+    save_package(tmp_path / "Beats.zip", beats)
+    with zipfile.ZipFile(tmp_path / "Beats.zip") as package:
+        assert package.infolist()[0].date_time == time.localtime(1e9)[:6]
 
 
 def test_error_leaves_no_unfinished_file_and_keeps_the_old_zip(tmp_path, beats):
