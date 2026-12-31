@@ -3056,6 +3056,7 @@ class Updates:
         while not self.waiting.wait(0.01) and not stopper.stopped:
             pass
         if stopper.stopped or self.error:
+            time.sleep(0.1)  # a stick is slow
             part.unlink()
             raise self.error or UpdateError("stopped")
         progress(100)
