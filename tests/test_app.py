@@ -3402,3 +3402,29 @@ def test_leftovers_of_an_update_are_deleted_at_the_start(launch, stick):
     app = launch("no")
     wait(app, lambda: not old.exists())
     assert not part.exists()
+
+
+def test_declining_on_the_first_start_is_remembered(tk_root, stick, monkeypatch, errors, opened, updates):
+    """Without any config.json: choose the beat folder, say No, and start again."""
+    config_path = stick / "config.json"
+    config_path.unlink()
+    updates.answer = False
+    monkeypatch.setattr(app_module.filedialog, "askdirectory", lambda **_: str(stick / "Beats"))
+
+    def open_beatfinder():
+        app = App(tk.Toplevel(tk_root), None, config_path, SilentPreview(), stick / "Beatfinder.exe")
+        wait(app, lambda: not app.scanning)
+        return app
+
+    app = open_beatfinder()
+    assert updates.questions == 0  # the beat folder comes first
+    app.choose_button.invoke()
+    wait(app, lambda: updates.questions == 1)
+    app.close()
+    assert answer_in(stick) == "no"
+
+    app = open_beatfinder()
+    pause(app)
+    assert app.beats and not app.updates_allowed.get()
+    app.close()
+    assert (updates.questions, updates.checks) == (1, 0)
