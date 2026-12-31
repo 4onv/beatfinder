@@ -7,15 +7,15 @@ from tkinter import font, ttk
 
 BACKGROUND = "#0f0e14"
 PANEL = "#191722"
-STRIPE = "#14121b"
+STRIPE = "#211e2d"
 FIELD = "#221f2e"
 FIELD_HOVER = "#2d293c"
-BORDER = "#353047"
-HOVER = "#242031"
+BORDER = "#4d4666"
+HOVER = "#2f2a40"
 SELECTED = "#3b2d68"
 TEXT = "#ece9f5"
-MUTED = "#9d97b0"
-DISABLED = "#5d576e"
+MUTED = "#b4aec6"
+DISABLED = "#7f7894"
 ACCENT = "#8b5cf6"
 ACCENT_LIGHT = "#b79cff"
 
@@ -55,11 +55,11 @@ class Theme:
         self.style.theme_create(NAME, parent="default")
         self.style.theme_use(NAME)
 
-        self.body = self._font("Segoe UI", 10)
-        self.small = self._font("Segoe UI", 9)
-        self.caption = self._font("Segoe UI Semibold", 8)
-        self.strong = self._font("Segoe UI Semibold", 11)
-        self.title = self._font("Segoe UI Semibold", 17)
+        self.body = self._font("Segoe UI", 11)
+        self.small = self._font("Segoe UI", 10)
+        self.caption = self._font("Segoe UI Semibold", 9)
+        self.strong = self._font("Segoe UI Semibold", 12)
+        self.title = self._font("Segoe UI Semibold", 14)
         self.icons = self._font(ICON_FONT, 12)
         self.big_icon = self._font(ICON_FONT, 30)
 

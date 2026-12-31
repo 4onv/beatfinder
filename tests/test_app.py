@@ -11,7 +11,7 @@ import pytest
 from core import app as app_module
 from core.app import App
 from core.preview import PreviewError
-from core.theme import ACCENT, ACCENT_LIGHT
+from core.theme import ACCENT, ACCENT_LIGHT, load_theme
 from core.waveform import Waveform
 
 NOON = 1798455600  # 2026-12-28, midday in Europe
@@ -1837,6 +1837,25 @@ def test_letter_shortcuts_do_nothing_with_ctrl_or_alt(app, monkeypatch):
             press(app, f"<{modifier}-{key}>")
             assert app.marks.path.read_bytes() == before and stars(app) == ["★", "☆", "☆"], (modifier, key)
             assert shown == [] and app.preview.played == [], (modifier, key)
+
+
+def test_smallest_window_shows_several_beats(app, stick):
+    for number in range(9):
+        add_beat(stick, f"night drive {number} 140bpm gmin", number)
+    rescan(app)
+    app.window.geometry("{}x{}".format(*app.window.minsize()))
+    app.window.update()
+    boxes = [app.tree.bbox(row) for row in app.tree.get_children()]
+    assert len(boxes) == 12
+    assert sum(y + height <= app.tree.winfo_height() for _, y, _, height in filter(None, boxes)) >= 5
+
+
+def test_smallest_window_fits_on_a_low_screen(tk_root, start, monkeypatch):
+    line = load_theme(tk_root).line
+    monkeypatch.setattr(tk.Toplevel, "winfo_screenheight", lambda _: line * 40)
+    app = start()
+    app.window.update()
+    assert app.window.minsize()[1] <= app.window.winfo_height() <= line * 34
 
 
 @pytest.mark.parametrize("size", ["default", "smallest"])

@@ -174,13 +174,13 @@ class App:
         window.configure(background=BACKGROUND)
         height = min(line * 45, window.winfo_screenheight() - line * 6)  # leaves room for the taskbar
         window.geometry(f"{line * 68}x{height}")
-        window.minsize(line * 51, line * 30)
+        window.minsize(line * 56, min(line * 36, height))
         window.columnconfigure(0, weight=1)
         window.rowconfigure(2, weight=1)
         side = round(line * 1.4)
 
         header = ttk.Frame(window)
-        header.grid(row=0, column=0, sticky="ew", padx=side, pady=(line, 0))
+        header.grid(row=0, column=0, sticky="ew", padx=side, pady=(round(line * 0.6), 0))
         header.columnconfigure(0, weight=1)
         ttk.Label(header, text=TITLE, style="Title.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(header, textvariable=self.scan_status, style="Muted.TLabel").grid(row=0, column=1, sticky="e")
@@ -258,8 +258,8 @@ class App:
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
         for column, width, stretch in (
-            ("star", 2, False), ("name", 19, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("tags", 9, False),
-            ("folder", 13, True), ("date", 7, False),
+            ("star", 2, False), ("name", 19, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("tags", 11, False),
+            ("folder", 11, True), ("date", 7, False),
         ):
             self.tree.column(column, width=line * width, minwidth=line * min(width, 3), stretch=stretch, anchor="w")
         for column in SORTABLE:
@@ -341,7 +341,7 @@ class App:
         row = ttk.Frame(player, style="Player.TFrame")
         row.columnconfigure(1, weight=1)
         ttk.Label(row, textvariable=self.elapsed, style="PlayerDetails.TLabel", width=5).grid(row=0, column=0)
-        self.progress_bar = WaveformBar(row, height=line * 4)
+        self.progress_bar = WaveformBar(row, height=line * 3)
         self.progress_bar.grid(row=0, column=1, sticky="ew", padx=(0, line // 2))
         ttk.Label(row, textvariable=self.total, style="PlayerDetails.TLabel", width=5, anchor="e").grid(row=0, column=2)
         self.progress_bar.bind("<ButtonPress-1>", self._drag_progress)
