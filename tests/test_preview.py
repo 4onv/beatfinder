@@ -261,6 +261,19 @@ def test_section_starts_a_beat_that_is_not_playing(preview, counting):
     assert heard(preview) == list(range(RATE, RATE * 3 // 2))
 
 
+def test_beat_can_start_in_the_middle(preview, counting):
+    preview.play(counting, 3.25)
+    assert preview.is_playing is True and preview.section is None
+    assert preview.position == pytest.approx(3.25, abs=0.1)
+    assert heard(preview) == list(range(round(RATE * 3.25), RATE * 5))
+
+
+def test_beat_that_cannot_start_in_the_middle_raises(preview, tmp_path):
+    with pytest.raises(PreviewError):
+        preview.play(tmp_path / "gone.mp3", 3)
+    assert preview.is_playing is False
+
+
 def test_section_of_another_beat_replaces_the_playing_one(preview, beat, counting):
     preview.play(beat)
     preview.loop(beat, 1, 1.5)

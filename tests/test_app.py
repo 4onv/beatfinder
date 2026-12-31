@@ -58,13 +58,13 @@ class SilentPreview:
     def is_playing(self):
         return self.current is not None
 
-    def play(self, path):
+    def play(self, path, start=0):
         if self.error:
             raise self.error
         if path.stem in self.unplayable:
             raise PreviewError("This file cannot be played.")
         self.current = path
-        self.position = 0
+        self.position = start
         self.section = None
         self.played.append(path.stem)
 
@@ -1321,6 +1321,41 @@ def test_section_can_be_marked_before_the_beat_plays(seen):
     assert seen.loop.get() is True
     assert section_shown(seen) == pytest.approx((0.25, 0.4975), abs=0.01)
     assert seen.waveform.duration == 200
+
+
+def test_click_plays_a_stopped_beat_from_there(seen):
+    mouse(seen, "<ButtonPress-1>", 0.5)
+    assert seen.preview.played == []
+    mouse(seen, "<ButtonRelease-1>", 0.5)
+    assert seen.preview.played == [GAMEBOY]
+    assert seen.preview.position == pytest.approx(100, abs=1)
+    assert seen.playing.name == GAMEBOY and marked(seen) == [GAMEBOY]
+    assert seen.loop.get() is False
+
+
+def test_dragging_on_a_stopped_beat_shows_the_time_and_plays_on_release(seen):
+    mouse(seen, "<ButtonPress-1>", 0.1)
+    mouse(seen, "<B1-Motion>", 0.75)
+    assert seen.elapsed.get() in ("2:29", "2:30")
+    assert seen.preview.played == []
+    mouse(seen, "<ButtonRelease-1>", 0.75)
+    assert seen.preview.position == pytest.approx(150, abs=1)
+
+
+def test_choosing_another_beat_while_dragging_starts_nothing(seen):
+    mouse(seen, "<ButtonPress-1>", 0.5)
+    seen.tree.selection_set(seen.tree.get_children()[1])
+    seen.window.update()
+    mouse(seen, "<ButtonRelease-1>", 0.5)
+    assert seen.preview.played == [] and seen.playing is None
+
+
+def test_click_on_a_stopped_beat_that_cannot_be_played_explains_it(seen, errors):
+    seen.preview.unplayable = {GAMEBOY}
+    mouse(seen, "<ButtonPress-1>", 0.5)
+    mouse(seen, "<ButtonRelease-1>", 0.5)
+    assert errors == ["This file cannot be played."]
+    assert seen.playing is None
 
 
 def test_right_click_before_the_beat_plays_does_nothing(seen):

@@ -21,6 +21,6 @@
 - It is measured in the background, 0.15 s after a beat is selected, so moving through the list stays fast. If a beat cannot be read, the bars are flat and there is no message.
 - The loudest part of each beat reaches the top, so quiet beats are readable too.
 - Dragging with the right button also works on a selected beat that does not play. The section starts at once, without the start of the beat being heard.
-- A left click on a beat that does not play still does nothing.
+- A left click on a beat that does not play starts it from there, also without its start being heard.
 
 **Not included:** WAV files jump to full seconds when the progress bar is clicked. That was so before.

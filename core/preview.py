@@ -118,8 +118,11 @@ class Preview:
             except (pygame.error, OSError, MemoryError):
                 return None
 
-    def play(self, path: Path) -> None:
+    def play(self, path: Path, start: float = 0) -> None:
         pygame = self._open()
+        if start:  # from memory, the player would let the first moment of the beat be heard
+            self._load(path).play(start, None, self._volume)
+            return
         self.stop()
         try:
             self._mixer.music.load(path)
@@ -132,16 +135,19 @@ class Preview:
 
     def loop(self, path: Path, start: float, end: float) -> None:
         """Repeats this part of a beat, until another one is played or the section is left."""
+        self._load(path).play(start, (start, end), self._volume)
+
+    def _load(self, path: Path) -> LoadedBeat:
+        """Whatever is playing goes on if this fails."""
         pygame = self._open()
-        loaded = self._loaded if path == self._path else None
-        if not loaded:
+        if not self._loaded or path != self._path:
             try:
                 loaded = LoadedBeat(self._mixer, path)
             except (pygame.error, OSError, MemoryError) as error:
-                raise PreviewError(f"This file cannot be repeated:\n{path.name}") from error
+                raise PreviewError(f"This file cannot be played:\n{path.name}") from error
             self.stop()
             self._loaded, self._path = loaded, path
-        loaded.play(start, (start, end), self._volume)
+        return self._loaded
 
     def unloop(self) -> None:
         """Plays on to the end of the beat."""

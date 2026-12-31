@@ -36,7 +36,7 @@ With `Autoplay` next to the volume, the next beat in the list plays when one end
 
 With `Loop`, the playing beat starts again when it ends, for example while you write. If Autoplay is on too, Loop wins.
 
-The player shows the waveform of the playing beat, or of the selected one if nothing plays. Click it to jump while a beat plays.
+The player shows the waveform of the playing beat, or of the selected one if nothing plays. Click it to jump there. If the beat is not playing yet, it starts from there.
 
 To repeat only a part, such as the hook, drag over the waveform with the **right** mouse button. The beat does not have to play yet: the part starts right away, and `Loop` turns on.
 

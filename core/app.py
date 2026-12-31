@@ -777,7 +777,7 @@ class App:
 
     def _update_progress(self) -> None:
         duration = self._duration()
-        self.progress_bar.configure(cursor="hand2" if duration and self.playing else "")
+        self.progress_bar.configure(cursor="hand2" if duration else "")
         section = self.marked or self.preview.section
         self.progress_bar.show_section((section[0] / duration, section[1] / duration) if duration and section else None)
         if not duration:
@@ -793,15 +793,20 @@ class App:
         self.total.set(format_time(duration))
 
     def _drag_progress(self, event: tk.Event) -> None:
-        if self.playing and self.preview.duration:
+        if self._duration():
             self.dragged_to = self._fraction(event.x)
             self._update_progress()
 
     def _drop_progress(self, _) -> None:
-        if self.dragged_to is not None:
-            self.preview.seek(self.dragged_to * self.preview.duration)
-            self.dragged_to = None
+        if self.dragged_to is None:
+            return
+        target = self.dragged_to * self._duration()
+        self.dragged_to = None
+        if self.playing:
+            self.preview.seek(target)
             self._update_progress()
+        else:
+            self.play(target)
 
     def _fraction(self, pixel: int) -> float:
         return min(max(pixel / self.progress_bar.winfo_width(), 0), 1)
@@ -877,13 +882,13 @@ class App:
         self._hide_tags(frozenset())
         self.name_entry.focus_set()
 
-    def play(self) -> None:
+    def play(self, start: float = 0) -> None:
         beat = self.selected_beat() or self.kept
         if not beat:
             return
         self._cancel_drags()
         try:
-            self.preview.play(beat.path)
+            self.preview.play(beat.path, start)
             self.playing = beat
         except PreviewError as error:
             self.playing = None
