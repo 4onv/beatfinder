@@ -70,7 +70,7 @@ The sizes, colours and name rules in tasks 1 and 2 were tried in a prototype, on
 
 `shown_folder` drops the last part of the path if its `beat_title` equals that of the name.
 
-- [ ] Tests for `shown_name`:
+- [x] Tests for `shown_name`:
 
 | Name | Shown |
 |---|---|
@@ -90,7 +90,7 @@ The sizes, colours and name rules in tasks 1 and 2 were tried in a prototype, on
 | `140bpm gmin` | `140bpm gmin` |
 | `140bpm gmin_2` | `140bpm gmin_2` |
 
-- [ ] Tests for `shown_folder`:
+- [x] Tests for `shown_folder`:
 
 | Folder | Name | Shown |
 |---|---|---|
@@ -101,12 +101,12 @@ The sizes, colours and name rules in tasks 1 and 2 were tried in a prototype, on
 | `Gameboy 160bpm bmin` | `Gameboy 160bpm bmin` | empty |
 | empty | `x` | empty |
 
-- [ ] See them fail, implement, see them pass
-- [ ] `App._insert` uses both functions for the `name` and `folder` columns
-- [ ] In `tests/test_app.py`, the helpers that read names from the table read `app.rows[row].name` instead: `rows`, `names_below`, `marked`, and one assertion in `test_open_group_stays_open_after_sorting`. No other test needs a change.
-- [ ] New test in `test_app.py`: the row of `Gameboy 160bpm bmin` shows `Gameboy`, `160`, `bmin` and the folder `Beats`. A search for `160bpm` still finds it, and the player shows `Gameboy 160bpm bmin`.
-- [ ] README, "Browsing": NAME leaves out BPM and key, FOLDER leaves out the beat's own folder, the player shows the full name
-- [ ] Run all tests, commit
+- [x] See them fail, implement, see them pass
+- [x] `App._insert` uses both functions for the `name` and `folder` columns
+- [x] In `tests/test_app.py`, the helpers that read names from the table read `app.rows[row].name` instead: `rows`, `names_below`, `marked`, and one assertion in `test_open_group_stays_open_after_sorting`. No other test needs a change.
+- [x] New test in `test_app.py`: the row of `Gameboy 160bpm bmin` shows `Gameboy`, `160`, `bmin` and the folder `Beats`. A search for `160bpm` still finds it, and the player shows `Gameboy 160bpm bmin`.
+- [x] README, "Browsing": NAME leaves out BPM and key, FOLDER leaves out the beat's own folder, the player shows the full name
+- [x] Run all tests, commit
 
 ### Task 2: Bigger text, clearer colours, more beats
 
@@ -130,16 +130,16 @@ The sizes, colours and name rules in tasks 1 and 2 were tried in a prototype, on
 - Smallest window: `line * 51` × `line * 30` → `line * 56` × `min(line * 36, height)`, with the `height` calculated just above it
 - Column widths: `tags` 9 → 11, `folder` 13 → 11
 
-- [ ] Tests in `tests/test_theme.py`, with a small helper for the WCAG contrast ratio:
+- [x] Tests in `tests/test_theme.py`, with a small helper for the WCAG contrast ratio:
   - `TEXT` and `MUTED` on `BACKGROUND`, `PANEL`, `STRIPE`, `FIELD`, `HOVER`, `SELECTED`: at least 4.5
   - `ACCENT_LIGHT` on `PANEL`, `STRIPE`, `HOVER`, `SELECTED`: at least 4.5
   - `DISABLED` on `BACKGROUND`, `PANEL`, `FIELD`: at least 3
-- [ ] Tests in `tests/test_app.py`:
+- [x] Tests in `tests/test_app.py`:
   - with 12 beats, the smallest window shows at least 5 whole rows
   - with a screen height of `line * 40` (replace `winfo_screenheight`), `minsize` is not taller than the window
-- [ ] See them fail, implement, see them pass
-- [ ] `test_all_columns_fit_into_the_window` and the three `…_fits_into_the_smallest_window` / `…_fit_into_the_smallest_window` tests are still green. If one fails with the real Segoe UI, widen the smallest window only as far as needed.
-- [ ] Run all tests, commit
+- [x] See them fail, implement, see them pass
+- [x] `test_all_columns_fit_into_the_window` and the three `…_fits_into_the_smallest_window` / `…_fit_into_the_smallest_window` tests are still green. If one fails with the real Segoe UI, widen the smallest window only as far as needed.
+- [x] Run all tests, commit
 
 ### Task 3: Cut text ends with `…` and can be read in full
 
@@ -165,20 +165,20 @@ The sizes, colours and name rules in tasks 1 and 2 were tried in a prototype, on
 
 It closes when the mouse moves to another cell or leaves the list, and on a click, key press, mouse wheel, or when the list is built again.
 
-- [ ] Tests for `Fitter`, with every character 10 wide:
+- [x] Tests for `Fitter`, with every character 10 wide:
   - `abcdef` in 60 → `abcdef`; in 40 → `abc…`
   - `ab cd` in 40 → `ab…`, no space before `…`
   - `abc` in 5 → `…`; empty text stays empty
   - fitting `aabb` twice calls `measure` once per different character
-- [ ] Tests for `Tooltip`: `show` sets the text and leaves the focus where it was; `hide` twice is fine; near the right and bottom edge it stays on the screen
-- [ ] Tests in `test_app.py`:
+- [x] Tests for `Tooltip`: `show` sets the text and leaves the focus where it was; `hide` twice is fine; near the right and bottom edge it stays on the screen
+- [x] Tests in `test_app.py`:
   - a beat with a 100-character title ends with `…`, a wider window shows more of it
   - copying and dragging this beat still use its real path
   - resting on NAME shows `Gameboy 160bpm bmin.mp3`; pressing the mouse button closes it, and a drag from there still works
   - a new search closes the tooltip
-- [ ] See them fail, implement, see them pass
-- [ ] README, "Browsing": one sentence about resting the mouse on a name
-- [ ] Run all tests, commit
+- [x] See them fail, implement, see them pass
+- [x] README, "Browsing": one sentence about resting the mouse on a name
+- [x] Run all tests, commit
 
 ### Task 4: Show which filters are on
 
@@ -202,16 +202,16 @@ Texts of `active_filters`, in this order:
 - `Hide tags` gets the violet look of an active switch while tags are hidden. Add a `selected` image to `TButton` like the one of `Toggle.TCheckbutton`, and set the state in `_show_hidden_count`.
 - Under `No beat found.`, the hint shows the filters joined with ` · ` and a `Clear search` button that calls `clear`. The text in `status` stays exactly `No beat found.`. Neither appears with the other hints (no folder, wrong BPM).
 
-- [ ] Tests:
+- [x] Tests:
   - every filter from the table alone, and name + BPM range + favourites together in the right order
   - spaces alone in the name field do not count as a filter
   - `Clear` is greyed out at the start, active after typing, greyed out again after `clear`
   - a search without results shows the summary and the button; clicking it brings all beats back
   - with `abc` as BPM and with a missing beat folder, neither is visible
   - hiding a tag sets `selected` on `hide_button`, showing it again removes it
-- [ ] See them fail, implement, see them pass
-- [ ] README, "Searching": one sentence about `Clear search`
-- [ ] Run all tests, commit
+- [x] See them fail, implement, see them pass
+- [x] README, "Searching": one sentence about `Clear search`
+- [x] Run all tests, commit
 
 ### Task 5: Shortcuts window
 
@@ -240,24 +240,24 @@ Texts of `active_filters`, in this order:
 - `Shortcuts` button in the header, to the right of the scan status and `Show folders`. `F1` does the same everywhere in the window.
 - `Esc` and `F1` close it. Opening it twice brings the first one to the front.
 
-- [ ] Tests:
+- [x] Tests:
   - the window shows every entry of `SHORTCUTS`
   - `F1` in the name field opens it, a second call does not create another window, `Esc` closes it
   - the music keeps playing while it opens and closes
   - in the smallest window, the header fits with the status `1234 beats loaded · 2 folders could not be read` and `Show folders` visible
-- [ ] See them fail, implement, see them pass
-- [ ] README, "Keys in the result list": `F1` and the button
-- [ ] Run all tests, commit
+- [x] See them fail, implement, see them pass
+- [x] README, "Keys in the result list": `F1` and the button
+- [x] Run all tests, commit
 
 ### Task 6: Look at the real window
 
 Tests cannot judge readability. Start Beatfinder with the real beats and take a screenshot of each state.
 
-- [ ] Default and smallest window, at 100 % and 150 % Windows scaling: nothing overlaps, no button is cut
-- [ ] A playing beat, several selected beats, an open group with versions, hidden tags, no results
-- [ ] `▶`, `★`, the loudspeaker and the music icon look right in the new sizes
-- [ ] Typing in the search is as fast as before with the whole stick
-- [ ] `build_windows.bat` works and `dist\Beatfinder.exe` looks the same
+- [x] Default and smallest window, at 100 % and 150 % Windows scaling: nothing overlaps, no button is cut
+- [x] A playing beat, several selected beats, an open group with versions, hidden tags, no results
+- [x] `▶`, `★`, the loudspeaker and the music icon look right in the new sizes
+- [x] Typing in the search is as fast as before with the whole stick
+- [x] `build_windows.bat` works and `dist\Beatfinder.exe` looks the same
 
 ## Not part of this plan
 
