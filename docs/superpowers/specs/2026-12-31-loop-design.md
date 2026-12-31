@@ -23,4 +23,4 @@
 - Dragging with the right button also works on a selected beat that does not play. The section starts at once, without the start of the beat being heard.
 - A left click on a beat that does not play starts it from there, also without its start being heard.
 
-**Not included:** WAV files jump to full seconds when the progress bar is clicked. That was so before.
+**Fixed along the way:** clicking the progress bar of a playing WAV file jumped to the full second before. WAV files now play from memory after a jump.

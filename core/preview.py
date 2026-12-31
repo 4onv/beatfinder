@@ -190,6 +190,11 @@ class Preview:
         if not self.is_playing:
             return
         seconds = min(max(seconds, 0.0), self.duration)
+        if self._path.suffix.lower() == ".wav":  # there the player only jumps to full seconds
+            try:
+                self._load(self._path)
+            except PreviewError:
+                pass  # a rounded jump is better than none
         if self._loaded:
             section = self.section
             inside = section and section[0] <= seconds < section[1]

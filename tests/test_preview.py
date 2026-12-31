@@ -121,6 +121,24 @@ def test_seek_jumps_forwards_and_backwards(preview, beat):
     assert preview.is_playing is True
 
 
+@pytest.mark.parametrize("name", ["beat.wav", "beat.WAV"])
+def test_seek_in_a_wav_is_not_rounded_to_seconds(preview, counting, name):
+    path = counting.rename(counting.with_name(name))
+    preview.play(path)
+    preview.seek(3.7)
+    assert preview.position == pytest.approx(3.7, abs=0.1)
+    assert heard(preview) == list(range(round(RATE * 3.7), RATE * 5))
+    assert preview.is_playing is True and preview.section is None
+
+
+def test_seek_in_a_wav_that_is_gone_keeps_playing(preview, beat, monkeypatch):
+    preview.play(beat)
+    monkeypatch.setattr(preview, "_path", beat.with_name("gone.wav"))
+    preview.seek(3.7)
+    assert preview.is_playing is True
+    assert preview.position == pytest.approx(3, abs=0.4)
+
+
 @pytest.mark.parametrize("seconds", [-5, 5, 99])
 def test_seek_outside_the_beat_does_not_fail(preview, beat, seconds):
     preview.play(beat)
