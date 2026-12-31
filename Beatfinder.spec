@@ -3,6 +3,11 @@
 from fnmatch import fnmatch
 from pathlib import PureWindowsPath
 
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo)
+
+from core.version import VERSION
+
 UNUSED_MODULES = [
     "ssl", "_ssl", "_hashlib", "_bz2", "_lzma", "_zstd", "_decimal", "_socket", "_wmi", "numpy",
     # Every .pyd costs up to 0.1 s when it is loaded, probably because of the virus scanner.
@@ -31,8 +36,20 @@ def without_unused(entries):
     ]
 
 
+def windows_details(version):
+    """What Windows shows under Properties, Details."""
+    numbers = (*map(int, version.split(".")), 0)
+    texts = {"FileDescription": "Beatfinder", "ProductName": "Beatfinder", "FileVersion": version, "ProductVersion": version}
+    english, unicode = 0x0409, 1200
+    table = StringTable(f"{english:04x}{unicode:04x}", [StringStruct(name, text) for name, text in texts.items()])
+    return VSVersionInfo(
+        FixedFileInfo(filevers=numbers, prodvers=numbers),
+        [StringFileInfo([table]), VarFileInfo([VarStruct("Translation", [english, unicode])])])
+
+
 a = Analysis(["main.py"], excludes=UNUSED_MODULES)
 a.binaries = without_unused(a.binaries)
 a.datas = without_unused(a.datas)
 
-exe = EXE(PYZ(a.pure), a.scripts, a.binaries, a.datas, name="Beatfinder", console=False)
+exe = EXE(
+    PYZ(a.pure), a.scripts, a.binaries, a.datas, name="Beatfinder", console=False, version=windows_details(VERSION))

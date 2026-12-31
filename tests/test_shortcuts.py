@@ -3,6 +3,7 @@ import tkinter as tk
 import pytest
 
 from core.shortcuts import SHORTCUTS, show_shortcuts
+from core.version import VERSION
 
 
 @pytest.fixture
@@ -17,11 +18,11 @@ def texts(widget):
     return own + [text for child in widget.winfo_children() for text in texts(child)]
 
 
-def test_the_window_shows_every_shortcut(root):
+def test_the_window_shows_every_shortcut_and_the_version(root):
     window = show_shortcuts(root)
     root.update()
     assert window.winfo_viewable()
-    assert texts(window) == [text for shortcut in SHORTCUTS for text in shortcut]
+    assert texts(window) == [*(text for shortcut in SHORTCUTS for text in shortcut), f"Beatfinder {VERSION}"]
 
 
 @pytest.mark.parametrize("key", ["<Escape>", "<F1>"])
