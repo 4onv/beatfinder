@@ -24,6 +24,7 @@ from core.preview import Preview, PreviewError
 from core.project import belonging, newest_project, start_project
 from core.scanner import Beat, ScanError, ScanResult, scan
 from core.search import Query, is_hidden, parse_bpm_range, search
+from core.section import fit_section
 from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
@@ -33,6 +34,9 @@ TITLE = "Beatfinder"
 SEARCH_DELAY_MS = 50
 QUEUE_POLL_MS = 10
 PREVIEW_POLL_MS = 100
+LOOP_POLL_MS = 10  # near the end of a beat, for a short pause before Loop starts it again
+NEAR_END = 0.2  # seconds. Redrawing takes too long to look that often all the time.
+CLICK_PIXELS = 4  # a shorter movement with the right button on the progress bar is a click
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
 MOST_FOLDERS_SHOWN = 20  # a longer message would not fit on the screen
@@ -105,6 +109,8 @@ class App:
         self.playing: Beat | None = None
         self.kept: Beat | None = None  # stopped while a search hid it, stays in the player
         self.dragged_to: float | None = None
+        self.marked_from: int | None = None  # the pixel on the progress bar where the right button was pressed
+        self.marked: tuple[float, float] | None = None  # shown until the button is released
         self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
         self.clicked_in_selection = ""  # this row alone is selected on release, unless the selection is dragged
         self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
@@ -124,6 +130,7 @@ class App:
         self.incomplete = tk.BooleanVar(window)
         self.tag = tk.StringVar(window, ALL_TAGS)
         self.volume = tk.DoubleVar(window, START_VOLUME)
+        self.loop = tk.BooleanVar(window)
         self.autoplay = tk.BooleanVar(window)
         self.status = tk.StringVar(window)
         self.scan_status = tk.StringVar(window)
@@ -161,7 +168,7 @@ class App:
         window.iconphoto(False, theme.window_icon)
         window.configure(background=BACKGROUND)
         window.geometry(f"{line * 68}x{line * 42}")
-        window.minsize(line * 46, line * 27)
+        window.minsize(line * 51, line * 27)
         window.columnconfigure(0, weight=1)
         window.rowconfigure(2, weight=1)
         side = round(line * 1.4)
@@ -294,7 +301,7 @@ class App:
     def _build_player(self, line: int, side: int) -> ttk.Frame:
         player = ttk.Frame(self.window, style="Player.TFrame", padding=(side, round(line * 0.8)))
         player.columnconfigure(1, weight=1)
-        self._build_progress(player, line).grid(row=0, column=0, columnspan=7, sticky="ew", pady=(0, line // 2))
+        self._build_progress(player, line).grid(row=0, column=0, columnspan=8, sticky="ew", pady=(0, line // 2))
         self.play_button = ttk.Button(player, style="Play.TButton", command=self.toggle)
         self.play_button.grid(row=1, column=0, rowspan=2)
         # width=1 keeps a long name from pushing the other controls out of the window.
@@ -303,22 +310,25 @@ class App:
         ttk.Label(player, textvariable=self.player_details, style="PlayerDetails.TLabel", width=1).grid(
             row=2, column=1, sticky="new", padx=(line, line // 2))
         # Moving the focus to the list lets space stop the beat instead of flipping the switch again.
+        self.loop_switch = ttk.Checkbutton(
+            player, text="Loop", variable=self.loop, style="PlayerToggle.TCheckbutton", command=self._on_loop_switch)
+        self.loop_switch.grid(row=1, column=2, rowspan=2, padx=(0, line // 2))
         self.autoplay_switch = ttk.Checkbutton(
             player, text="Autoplay", variable=self.autoplay, style="PlayerToggle.TCheckbutton",
             command=lambda: self.tree.focus_set())
-        self.autoplay_switch.grid(row=1, column=2, rowspan=2, padx=(0, line))
-        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=1, column=3, rowspan=2)
+        self.autoplay_switch.grid(row=1, column=3, rowspan=2, padx=(0, line))
+        ttk.Label(player, text=ICON_VOLUME, style="PlayerIcon.TLabel").grid(row=1, column=4, rowspan=2)
         ttk.Scale(
             player, variable=self.volume, length=line * 4,
             command=lambda value: self.preview.set_volume(float(value)),
-        ).grid(row=1, column=4, rowspan=2, padx=(line // 2, line))
+        ).grid(row=1, column=5, rowspan=2, padx=(line // 2, line))
         self.project_button = ttk.Button(
             player, text="Open FL project", style="Player.TButton", command=self.open_project)
-        self.project_button.grid(row=1, column=5, rowspan=2, padx=(0, line // 2))
+        self.project_button.grid(row=1, column=6, rowspan=2, padx=(0, line // 2))
         self.folder_button = ttk.Button(
             player, text="Show in Explorer", style="Player.TButton",
             command=lambda: self.open_folder(self._player_beat()))
-        self.folder_button.grid(row=1, column=6, rowspan=2)
+        self.folder_button.grid(row=1, column=7, rowspan=2)
         return player
 
     def _build_progress(self, player: ttk.Frame, line: int) -> ttk.Frame:
@@ -328,9 +338,14 @@ class App:
         self.progress_bar = ttk.Progressbar(row, variable=self.progress, maximum=1)
         self.progress_bar.grid(row=0, column=1, sticky="ew", padx=(0, line // 2))
         ttk.Label(row, textvariable=self.total, style="PlayerDetails.TLabel", width=5, anchor="e").grid(row=0, column=2)
-        self.progress_bar.bind("<ButtonPress-1>", self._drag_progress)
-        self.progress_bar.bind("<B1-Motion>", lambda event: self.dragged_to is not None and self._drag_progress(event))
-        self.progress_bar.bind("<ButtonRelease-1>", self._drop_progress)
+        self.section_mark = tk.Frame(self.progress_bar, background=ACCENT_LIGHT, height=max(2, line // 6), cursor="hand2")
+        for widget in (self.progress_bar, self.section_mark):
+            widget.bind("<ButtonPress-1>", self._drag_progress)
+            widget.bind("<B1-Motion>", lambda event: self.dragged_to is not None and self._drag_progress(event))
+            widget.bind("<ButtonRelease-1>", self._drop_progress)
+            widget.bind("<ButtonPress-3>", self._start_section)
+            widget.bind("<B3-Motion>", self._drag_section)
+            widget.bind("<ButtonRelease-3>", self._drop_section)
         return row
 
     def rescan(self) -> None:
@@ -723,6 +738,12 @@ class App:
         duration = self.preview.duration if self.playing else 0
         self.progress_bar.state(["!disabled" if duration else "disabled"])
         self.progress_bar.configure(cursor="hand2" if duration else "")
+        section = self.marked or self.preview.section
+        if duration and section:
+            start, end = section
+            self.section_mark.place(relx=start / duration, relwidth=(end - start) / duration, rely=1, anchor="sw")
+        else:
+            self.section_mark.place_forget()
         if not duration:
             self.progress.set(0)
             self.elapsed.set(NO_TIME)
@@ -735,13 +756,60 @@ class App:
 
     def _drag_progress(self, event: tk.Event) -> None:
         if self.playing and self.preview.duration:
-            self.dragged_to = min(max(event.x / self.progress_bar.winfo_width(), 0), 1)
+            self.dragged_to = self._fraction(self._pixel(event))
             self._update_progress()
 
     def _drop_progress(self, _) -> None:
         if self.dragged_to is not None:
             self.preview.seek(self.dragged_to * self.preview.duration)
             self.dragged_to = None
+            self._update_progress()
+
+    def _pixel(self, event: tk.Event) -> int:
+        return event.x_root - self.progress_bar.winfo_rootx()  # event.x can refer to the strip on the bar
+
+    def _fraction(self, pixel: int) -> float:
+        return min(max(pixel / self.progress_bar.winfo_width(), 0), 1)
+
+    def _start_section(self, event: tk.Event) -> None:
+        if self.playing and self.preview.duration:
+            self.marked_from = self._pixel(event)
+
+    def _drag_section(self, event: tk.Event) -> None:
+        duration = self.preview.duration
+        if self.marked_from is None or not duration:
+            return
+        pixel = self._pixel(event)
+        if abs(pixel - self.marked_from) < CLICK_PIXELS:
+            self.marked = None
+        else:
+            start, end = (self._fraction(place) * duration for place in (self.marked_from, pixel))
+            self.marked = fit_section(start, end, duration, self.playing.bpm)
+        self._update_progress()
+
+    def _drop_section(self, event: tk.Event) -> None:
+        if self.marked_from is None:
+            return
+        self._drag_section(event)
+        section = self.marked
+        self.marked_from = self.marked = None
+        if section:
+            try:
+                self.preview.loop(*section)
+                self.loop.set(True)
+            except PreviewError as error:
+                self._show_error(str(error))
+        else:
+            self.preview.unloop()
+        self._update_progress()
+
+    def _cancel_drags(self) -> None:
+        self.dragged_to = self.marked_from = self.marked = None
+
+    def _on_loop_switch(self) -> None:
+        self.tree.focus_set()
+        if not self.loop.get():
+            self.preview.unloop()
             self._update_progress()
 
     def _select(self, row: str) -> None:
@@ -778,7 +846,7 @@ class App:
         beat = self.selected_beat() or self.kept
         if not beat:
             return
-        self.dragged_to = None
+        self._cancel_drags()
         try:
             self.preview.play(beat.path)
             self.playing = beat
@@ -807,19 +875,26 @@ class App:
             except PreviewError:
                 continue
             self.playing = self.rows[row]
-            self.dragged_to = None
+            self._cancel_drags()
             if len(self.tree.selection()) < 2:
                 self._select(row)
             self._update_player()
             return
         self.stop()
 
+    def _play_again(self) -> None:
+        """Whatever is selected or hidden by now. A message would interrupt whoever is writing."""
+        try:
+            self.preview.play(self.playing.path)
+        except PreviewError:
+            self.stop()
+
     def stop(self) -> None:
         self.preview.stop()
         if self.playing and not self.selected_beat():
             self.kept = self.playing
         self.playing = None
-        self.dragged_to = None
+        self._cancel_drags()
         self._update_player()
 
     def toggle(self) -> None:
@@ -1097,13 +1172,20 @@ class App:
 
     def _watch_preview(self) -> None:
         if self.playing and not self.preview.is_playing:
-            if self.autoplay.get():
+            if self.loop.get():
+                self._play_again()
+            elif self.autoplay.get():
                 self._play_next()
             else:
                 self.stop()
-        elif self.playing:
+        elif self.playing and not self._is_near_end():
             self._update_progress()
-        self.window.after(PREVIEW_POLL_MS, self._watch_preview)
+        self.window.after(LOOP_POLL_MS if self._is_near_end() else PREVIEW_POLL_MS, self._watch_preview)
+
+    def _is_near_end(self) -> bool:
+        if not self.loop.get() or not self.playing or self.preview.section:
+            return False
+        return 0 < self.preview.duration - self.preview.position < NEAR_END
 
     def _show_error(self, text: str) -> None:
         messagebox.showerror(TITLE, text, parent=self.window)

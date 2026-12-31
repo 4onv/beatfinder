@@ -24,6 +24,8 @@ class SilentPreview:
         self.unplayable = set()
         self.length = 200
         self.position = 0
+        self.section = None
+        self.loop_error = None
 
     @property
     def duration(self):
@@ -31,6 +33,17 @@ class SilentPreview:
 
     def seek(self, seconds):
         self.position = seconds
+        if self.section and not self.section[0] <= seconds < self.section[1]:
+            self.section = None
+
+    def loop(self, start, end):
+        if self.loop_error:
+            raise self.loop_error
+        self.section = (start, end)
+        self.position = start
+
+    def unloop(self):
+        self.section = None
 
     @property
     def is_playing(self):
@@ -43,10 +56,12 @@ class SilentPreview:
             raise PreviewError("This file cannot be played.")
         self.current = path
         self.position = 0
+        self.section = None
         self.played.append(path.stem)
 
     def stop(self):
         self.current = None
+        self.section = None
 
     def set_volume(self, value):
         pass
@@ -1018,6 +1033,210 @@ def test_space_stops_the_beat_after_clicking_the_autoplay_switch(app):
     assert app.autoplay.get() is True
 
 
+@pytest.fixture
+def loop(app):
+    app.loop_switch.invoke()
+    return app
+
+
+def right_drag(app, start, end):
+    mouse(app, "<ButtonPress-3>", start)
+    mouse(app, "<B3-Motion>", (start + end) / 2)
+    mouse(app, "<B3-Motion>", end)
+    mouse(app, "<ButtonRelease-3>", end)
+
+
+@pytest.fixture
+def hook(app):
+    """A section of the first beat repeats, from 50 to 99.5 seconds: 33 bars with 160 BPM."""
+    play_row(app, app.tree.get_children()[0])
+    right_drag(app, 0.25, 0.5)
+    return app
+
+
+def test_loop_is_off_at_the_start(app):
+    assert app.loop.get() is False
+
+
+@pytest.mark.parametrize("with_autoplay", [False, True])
+def test_loop_plays_the_same_beat_again(loop, with_autoplay):
+    loop.autoplay.set(with_autoplay)
+    play_row(loop, loop.tree.get_children()[0])
+    end_beat(loop)
+    end_beat(loop)
+    assert loop.preview.played == [GAMEBOY] * 3
+    assert loop.playing.name == GAMEBOY and marked(loop) == [GAMEBOY]
+
+
+def test_loop_keeps_the_window_responsive_near_the_end(loop):
+    play_row(loop, loop.tree.get_children()[0])
+    loop.preview.position = 199.9
+    let_time_pass(loop)
+    end_beat(loop)
+    assert loop.preview.played == [GAMEBOY] * 2
+
+
+def test_loop_goes_on_when_a_search_has_hidden_the_beat(loop):
+    play_row(loop, loop.tree.get_children()[0])
+    find(loop, "was")
+    end_beat(loop)
+    assert loop.preview.played == [GAMEBOY] * 2
+
+
+def test_loop_repeats_the_playing_beat_and_not_the_selected_one(loop):
+    first, _, third = loop.tree.get_children()
+    play_row(loop, first)
+    ctrl_click(loop, third)
+    ctrl_click(loop, first)
+    assert selected(loop) == [LOS]
+    end_beat(loop)
+    assert loop.preview.played == [GAMEBOY] * 2
+    assert selected(loop) == [LOS]
+
+
+def test_loop_switched_off_lets_the_beat_end(loop):
+    play_row(loop, loop.tree.get_children()[0])
+    loop.loop_switch.invoke()
+    end_beat(loop)
+    assert loop.preview.played == [GAMEBOY]
+    assert loop.playing is None
+
+
+def test_loop_stops_quietly_when_the_beat_is_gone(loop, errors):
+    play_row(loop, loop.tree.get_children()[0])
+    loop.preview.unplayable = {GAMEBOY}
+    end_beat(loop)
+    assert loop.playing is None
+    assert errors == []
+
+
+def test_loop_does_not_continue_after_stopping_by_hand(loop):
+    play_row(loop, loop.tree.get_children()[0])
+    loop.toggle()
+    let_time_pass(loop)
+    assert loop.preview.played == [GAMEBOY]
+    assert loop.playing is None
+
+
+def test_space_stops_the_beat_after_clicking_the_loop_switch(app):
+    play_row(app, app.tree.get_children()[0])
+    focus(app, app.loop_switch)
+    click_widget(app, app.loop_switch)
+    assert app.loop.get() is True
+    press_focused(app, "<space>")
+    assert app.preview.is_playing is False
+    assert app.loop.get() is True
+
+
+def section_shown(app):
+    """From where to where the strip covers the progress bar, None if it is hidden."""
+    app.window.update()
+    if not app.section_mark.winfo_ismapped():
+        return None
+    left, width = app.section_mark.winfo_x(), app.progress_bar.winfo_width()
+    return left / width, (left + app.section_mark.winfo_width()) / width
+
+
+def test_right_drag_repeats_whole_bars(hook):
+    assert hook.preview.section == pytest.approx((50, 99.5), abs=0.5)
+    start, end = hook.preview.section
+    assert end - start == pytest.approx(33 * 1.5)
+    assert hook.loop.get() is True
+    assert section_shown(hook) == pytest.approx((0.25, 0.4975), abs=0.01)
+
+
+def test_right_drag_to_the_left_marks_the_same(app):
+    play_row(app, app.tree.get_children()[0])
+    right_drag(app, 0.5, 0.25)
+    assert app.preview.section == pytest.approx((50, 99.5), abs=0.5)
+
+
+def test_section_is_shown_while_it_is_marked(app):
+    play_row(app, app.tree.get_children()[0])
+    mouse(app, "<ButtonPress-3>", 0.25)
+    assert section_shown(app) is None
+    mouse(app, "<B3-Motion>", 0.5)
+    assert section_shown(app) == pytest.approx((0.25, 0.4975), abs=0.01)
+    let_time_pass(app)
+    assert section_shown(app) is not None
+    assert app.preview.section is None
+
+
+def test_right_click_returns_to_the_whole_beat(hook):
+    mouse(hook, "<ButtonPress-3>", 0.3)
+    mouse(hook, "<ButtonRelease-3>", 0.3)
+    assert hook.preview.section is None
+    assert section_shown(hook) is None
+    assert hook.loop.get() is True and hook.preview.is_playing
+
+
+@pytest.mark.parametrize("fraction, stays", [(0.3, True), (0.1, False), (0.8, False)])
+def test_left_click_leaves_the_section_only_outside_of_it(hook, fraction, stays):
+    mouse(hook, "<ButtonPress-1>", fraction)
+    mouse(hook, "<ButtonRelease-1>", fraction)
+    assert hook.preview.position == pytest.approx(200 * fraction, abs=1)
+    assert (hook.preview.section is not None) is stays
+    assert (section_shown(hook) is not None) is stays
+    assert hook.loop.get() is True
+
+
+def test_click_on_the_strip_counts_as_a_click_on_the_bar(hook):
+    hook.section_mark.event_generate("<ButtonPress-1>", x=hook.section_mark.winfo_width() // 2, y=1)
+    hook.section_mark.event_generate("<ButtonRelease-1>", x=hook.section_mark.winfo_width() // 2, y=1)
+    assert hook.preview.position == pytest.approx(74.75, abs=1)
+
+
+def test_switching_loop_off_leaves_the_section(hook):
+    hook.loop_switch.invoke()
+    assert hook.preview.section is None
+    assert section_shown(hook) is None
+    assert hook.preview.is_playing and hook.preview.played == [GAMEBOY]
+
+
+def test_another_beat_starts_without_the_section(hook):
+    hook.tree.selection_set(hook.tree.get_children()[1])
+    hook.window.update()
+    assert hook.preview.played == [GAMEBOY, GEHT]
+    assert section_shown(hook) is None
+    assert hook.loop.get() is True
+
+
+def test_stopping_hides_the_section(hook):
+    hook.toggle()
+    assert section_shown(hook) is None
+
+
+def test_right_drag_without_a_playing_beat_does_nothing(app):
+    app.tree.selection_set(app.tree.get_children()[0])
+    right_drag(app, 0.25, 0.5)
+    assert app.preview.section is None
+    assert section_shown(app) is None
+    assert app.loop.get() is False
+
+
+def test_switching_beats_while_marking_cancels_the_section(app):
+    first, second, _ = app.tree.get_children()
+    play_row(app, first)
+    mouse(app, "<ButtonPress-3>", 0.25)
+    mouse(app, "<B3-Motion>", 0.5)
+    app.tree.selection_set(second)
+    app.window.update()
+    mouse(app, "<ButtonRelease-3>", 0.5)
+    assert app.preview.section is None
+    assert section_shown(app) is None
+    assert app.loop.get() is False
+
+
+def test_beat_goes_on_if_the_section_cannot_be_repeated(app, errors):
+    app.preview.loop_error = PreviewError("This file cannot be repeated.")
+    play_row(app, app.tree.get_children()[0])
+    right_drag(app, 0.25, 0.5)
+    assert errors == ["This file cannot be repeated."]
+    assert app.preview.is_playing and app.playing.name == GAMEBOY
+    assert app.loop.get() is False
+    assert section_shown(app) is None
+
+
 def test_player_fits_into_the_smallest_window(app):
     app.window.geometry("{}x{}".format(*app.window.minsize()))
     app.window.update()
@@ -1026,7 +1245,8 @@ def test_player_fits_into_the_smallest_window(app):
     for button in (app.project_button, app.folder_button):
         assert button.winfo_width() >= button.winfo_reqwidth()
     assert app.title_label.winfo_width() >= app.line * 9  # a name such as "night drive 140bpm" stays readable
-    assert app.autoplay_switch.winfo_width() >= app.autoplay_switch.winfo_reqwidth()
+    for switch in (app.loop_switch, app.autoplay_switch):
+        assert switch.winfo_width() >= switch.winfo_reqwidth()
 
 
 @pytest.fixture
