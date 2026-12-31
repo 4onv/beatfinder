@@ -19,6 +19,14 @@ Measured on Linux from a fast disk, with MP3s of 3:20 at 320 kbit/s. A USB stick
 | Marking a part of an MP3 freezes the window, because the beat is decoded again | 0.26 s | 0.001 s after a drag of 0.4 s | 2 |
 | The scan asks Windows for date and size of every file separately | not measured | not tried | 3 |
 
+After tasks 1 and 2, measured on 2026-12-31 on Windows with nine MP3s of about 7 MB from the stick, read before so that only the decoding counts:
+
+| | Before | After |
+|---|---|---|
+| Last waveform after stepping through 9 beats | 1.6 to 1.7 s | 0.5 to 0.9 s |
+| Closing the window right after that | 2.3 to 2.8 s | 0.03 to 0.6 s |
+| Repeating a part after a drag of 0.6 s | 0.15 s | 0.001 s |
+
 Not worth changing: the search. A full refresh of the list takes 0.05 s with 1,000 beats and 0.25 s with 5,000.
 
 ## Rules
@@ -123,7 +131,7 @@ First look on 2026-12-31, without unplugging the stick (FAT32), so Windows may h
 
 **Files:** create `.github/workflows/tests.yml`; maybe modify `tests/test_app.py`
 
-- [x] Run `pytest` on `windows-latest` with Python 3.13, which the setup installs, and 3.15, on every push and pull request. The runner has no sound card, so set `SDL_AUDIODRIVER=dummy`
+- [x] (written, but not run yet, because nothing was pushed) Run `pytest` on `windows-latest` with Python 3.13, which the setup installs, and 3.15, on every push and pull request. The runner has no sound card, so set `SDL_AUDIODRIVER=dummy`
 - [x] Make `test_autoplay_skips_the_versions_of_a_closed_group` independent of the focus, then remove its note from `docs/open-bugs.md`
 - [ ] It only runs after a push, so ask me before pushing the branch
 - [ ] If tests that need the focus or real sound cannot run there, skip them only on GitHub and list them here. Do not spend long on this
@@ -131,7 +139,7 @@ First look on 2026-12-31, without unplugging the stick (FAT32), so Windows may h
 
 ### Task 6: Check and clean up
 
-- [ ] Run all tests, then `build_windows.bat`
+- [x] Run all tests, then `build_windows.bat`
 - [ ] **Ask me to try the new `dist\Beatfinder.exe`:**
   - [ ] hold the down arrow, stop: the waveform appears quickly
   - [ ] mark the hook of an MP3 with the right mouse button: no freeze

@@ -13,7 +13,7 @@ The last four are fixed, but not yet checked in a new `Beatfinder.exe`:
 
 ## Still to check on Windows
 
-- [ ] `build_windows.bat` works
+- [x] `build_windows.bat` works (2026-12-31, commit `0c0ef53`)
 
 Then in the new `dist\Beatfinder.exe`:
 
