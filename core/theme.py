@@ -76,7 +76,8 @@ class Theme:
         self._scrollbar()
         self._sliders()
         self.style.configure(
-            "Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD, borderwidth=0, thickness=round(self.line * 0.5))
+            "Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD, borderwidth=0, troughborderwidth=0,
+            troughrelief="flat", pbarrelief="flat", thickness=round(self.line * 0.5))
         size = round(self.line * 2)
         self.window_icon = self._draw(
             size, BACKGROUND,

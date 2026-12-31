@@ -1,6 +1,6 @@
 # Auto-Update – Design and Plan
 
-**Status:** decided on 2026-12-31, being built on `feature/auto-update`.
+**Status:** decided on 2026-12-31, built on `feature/auto-update`. The tests with a USB stick and a public test repository are still open (tasks 1 and 6).
 **Based on:** `main` at commit `7ec4f21`, version 1.2.1.
 
 > **For Claude Code:** Read sections 1 to 6 first, then work through the tasks in section 7 in order and tick off the steps (`- [ ]`). Write the tests of a task before its code. Commit after each task. Work on a new branch `feature/auto-update`.
@@ -238,47 +238,48 @@ A throwaway test, because everything else depends on it. **Ask before anything i
 
 **Files:** `core/update.py`, `core/config.py`, `tests/test_update.py`, `tests/test_config.py`
 
-- [ ] Tests for the date: never checked, today, yesterday, a date in the future (counts as not today), broken `update.json`, folder that cannot be written to
-- [ ] Tests for the release: one per rule in section 4, plus `1.10.0` against `1.9.0`, the same version, an older one, broken JSON, missing fields, two files called `Beatfinder.exe`
-- [ ] Tests for the setting: not asked, yes, no, unknown value, a `config.json` from 1.2.1 without the setting
-- [ ] Implement
-- [ ] Commit: `decide whether a release is a valid update`
+- [x] Tests for the date: never checked, today, yesterday, a date in the future (counts as not today), broken `update.json`, folder that cannot be written to
+- [x] Tests for the release: one per rule in section 4, plus `1.10.0` against `1.9.0`, the same version, an older one, broken JSON, missing fields, two files called `Beatfinder.exe`
+- [x] Tests for the setting: not asked, yes, no, unknown value, a `config.json` from 1.2.1 without the setting
+- [x] Implement
+- [x] Commit: `decide whether a release is a valid update`
 
 ### Task 3: Check and download
 
 **Files:** `core/update.py`, `tests/test_update.py`
 
-- [ ] Tests with a fake `curl`, never with the real internet: full path is used, no `shell=True`, redirect to another host is refused, wrong size, wrong SHA-256, cancel, timeout, no `curl.exe`
-- [ ] After every failure, no `.part` is left
-- [ ] The date is saved before the request
-- [ ] Implement
-- [ ] Commit: `download a release and check it`
+- [x] Tests with a fake `curl`, never with the real internet: full path is used, no `shell=True`, redirect to another host is refused, wrong size, wrong SHA-256, cancel, timeout, no `curl.exe`
+- [x] After every failure, no `.part` is left
+- [x] The date is saved before the request
+- [x] Implement
+- [x] Commit: `download a release and check it`
 
 ### Task 4: Replace and restart
 
 **Files:** `core/update.py`, `core/single.py`, `core/app.py`, `tests/test_update.py`, `tests/test_single.py`
 
-- [ ] Tests: both files are renamed, step 2 fails and the old file is back, `Beatfinder (1).exe`, arguments are passed on, leftovers are deleted, a locked leftover is not an error
-- [ ] `config.json` and `marks.json` are the same byte for byte before and after
-- [ ] Implement
-- [ ] Commit: `replace the exe and restart`
+- [x] Tests: both files are renamed, step 2 fails and the old file is back, `Beatfinder (1).exe`, arguments are passed on, leftovers are deleted, a locked leftover is not an error
+- [x] `config.json` and `marks.json` are the same byte for byte before and after
+- [x] Implement
+- [x] Commit: `replace the exe and restart`
 
 ### Task 5: Windows and buttons
 
 **Files:** `core/update_window.py`, `core/app.py`, `core/shortcuts.py`, `tests/test_app.py`, `tests/test_shortcuts.py`
 
-- [ ] Tests: no request before the question is answered, none after `No`, none with `main.py`, question appears only once and only after the beat folder is set, header button while a beat plays, no restart while a ZIP is being saved, `Not now`, checkbox in both directions
-- [ ] Closing Beatfinder during a download stops `curl` and deletes the `.part`
-- [ ] Implement
-- [ ] Commit: `show updates in the window`
+- [x] Tests: no request before the question is answered, none after `No`, none with `main.py`, question appears only once and only after the beat folder is set, header button while a beat plays, no restart while a ZIP is being saved, `Not now`, checkbox in both directions
+- [x] Closing Beatfinder during a download stops `curl` and deletes the `.part`
+- [x] Implement
+- [x] Commit: `show updates in the window`
 
 ### Task 6: README and a real update
 
-- [ ] README and `.gitignore`
-- [ ] All tests are green
+- [x] README and `.gitignore`
+- [x] All tests are green
+- [x] Test the whole way on the PC with two real `.exe` files and a folder instead of GitHub: already checked today, wrong SHA-256, real update (2026-12-31)
 - [ ] Test the whole way with a public test repository and two real `.exe` files, from the stick, with stars and tags. The address of the test repository must not end up in `main`.
 - [ ] Pull out the stick during the download: afterwards the old version still starts
-- [ ] Commit: `document updates and privacy`
+- [x] Commit: `document updates and privacy`
 
 ---
 

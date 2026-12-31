@@ -185,3 +185,7 @@ cython_debug/
 config.json
 marks.json
 marks.json.tmp
+update.json
+update.json.tmp
+*.exe.part
+*.old.exe
