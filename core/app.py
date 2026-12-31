@@ -967,6 +967,8 @@ class App:
         if abs(event.x - self.marked_from) < CLICK_PIXELS:
             self.marked = None
         else:
+            if not self.marked:
+                self.preview.prepare(self.shown.path)
             start, end = (self._fraction(place) * duration for place in (self.marked_from, event.x))
             self.marked = fit_section(start, end, duration, self.shown.bpm)
         self._update_progress()

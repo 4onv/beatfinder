@@ -76,7 +76,7 @@ Not worth changing: the search. A full refresh of the list takes 0.05 s with 1,0
 
 A very quick drag still waits for the rest. That is fine, it is never longer than today.
 
-- [ ] Tests:
+- [x] Tests:
   - `prepare`, then `loop`: the file is decoded once, and the section is the same as without `prepare`
   - `loop` right after `prepare` waits and then plays
   - `prepare` with a file that is gone raises nothing; `loop` then raises `PreviewError`, and the playing beat goes on
@@ -84,7 +84,7 @@ A very quick drag still waits for the rest. That is fine, it is never longer tha
   - `prepare(a)`, then `loop(b)` plays `b`
   - `loop` does not wait for a waveform that is still being measured
   - right-drag calls `prepare` once, a right click never
-- [ ] See them fail, implement, see them pass, commit
+- [x] See them fail, implement, see them pass, commit
 
 ### Task 3: Read dates and sizes with the folder
 

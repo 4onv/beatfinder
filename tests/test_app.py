@@ -30,6 +30,7 @@ class SilentPreview:
         self.loop_error = None
         self.waveforms = {}
         self.asked = []
+        self.prepared = []
 
     @property
     def duration(self):
@@ -45,6 +46,9 @@ class SilentPreview:
             return None
         self.asked.append(path.stem)
         return self.waveforms.get(path.stem)
+
+    def prepare(self, path):
+        self.prepared.append(path.stem)
 
     def loop(self, path, start, end):
         if self.loop_error:
@@ -1168,6 +1172,25 @@ def test_right_drag_to_the_left_marks_the_same(app):
     play_row(app, app.tree.get_children()[0])
     right_drag(app, 0.5, 0.25)
     assert app.preview.section == pytest.approx((50, 99.5), abs=0.5)
+
+
+def test_beat_is_prepared_once_while_a_section_is_marked(app):
+    play_row(app, app.tree.get_children()[0])
+    mouse(app, "<ButtonPress-3>", 0.25)
+    assert app.preview.prepared == []
+    for place in (0.3, 0.4, 0.5):
+        mouse(app, "<B3-Motion>", place)
+        assert app.preview.prepared == [GAMEBOY]
+    mouse(app, "<ButtonRelease-3>", 0.5)
+    assert app.preview.prepared == [GAMEBOY]
+
+
+def test_right_click_prepares_nothing(app):
+    play_row(app, app.tree.get_children()[0])
+    mouse(app, "<ButtonPress-3>", 0.3)
+    mouse(app, "<B3-Motion>", 0.3)
+    mouse(app, "<ButtonRelease-3>", 0.3)
+    assert app.preview.prepared == []
 
 
 def test_section_is_shown_while_it_is_marked(app):

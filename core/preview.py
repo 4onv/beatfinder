@@ -78,6 +78,20 @@ class LoadedBeat:
         return min(round(seconds * self._bytes_per_second / self._frame) * self._frame, len(self._samples))
 
 
+class PreparedBeat:
+    """A beat that a thread loads into memory, because it will probably be repeated soon."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.beat: LoadedBeat | None = None  # stays None if it cannot be read
+        self.done = threading.Event()
+        self._claim = threading.Lock()
+
+    def claim(self) -> bool:
+        """Only the first one gets it: the thread to load it, or whoever cannot wait or does not need it any more."""
+        return self._claim.acquire(blocking=False)
+
+
 class Preview:
     def __init__(self) -> None:
         self._volume = 1.0
@@ -88,6 +102,7 @@ class Preview:
         self._closed = False
         self._path: Path | None = None
         self._loaded: LoadedBeat | None = None  # plays instead of the file once a section was repeated
+        self._prepared: PreparedBeat | None = None
 
     def preload(self) -> None:
         threading.Thread(target=_load_pygame, daemon=True).start()
@@ -140,12 +155,45 @@ class Preview:
         """Repeats this part of a beat, until another one is played or the section is left."""
         self._load(path).play(start, (start, end), self._volume)
 
+    def prepare(self, path: Path) -> None:
+        """Starts to load a beat for loop, so that it does not have to wait. Never raises, and changes nothing you hear."""
+        if (self._loaded and path == self._path) or (self._prepared and path == self._prepared.path):
+            return
+        self._forget_prepared()
+        self._prepared = PreparedBeat(path)
+        threading.Thread(target=self._fill, args=(self._prepared,), daemon=True).start()
+
+    def _fill(self, prepared: PreparedBeat) -> None:
+        with self._measuring:
+            if not prepared.claim():
+                return
+            pygame = _load_pygame()
+            try:
+                self._open()
+                prepared.beat = LoadedBeat(self._mixer, prepared.path)
+            except (PreviewError, pygame.error, OSError, MemoryError):
+                pass  # loop tries again and explains it
+            finally:
+                prepared.done.set()
+
+    def _forget_prepared(self) -> PreparedBeat | None:
+        """Returns it if the thread has begun to load it. Otherwise it is not loaded any more."""
+        prepared, self._prepared = self._prepared, None
+        return None if not prepared or prepared.claim() else prepared
+
+    def _take_prepared(self, path: Path) -> LoadedBeat | None:
+        prepared = self._forget_prepared()
+        if not prepared or prepared.path != path:
+            return None
+        prepared.done.wait()
+        return prepared.beat
+
     def _load(self, path: Path) -> LoadedBeat:
         """Whatever is playing goes on if this fails."""
         pygame = self._open()
         if not self._loaded or path != self._path:
             try:
-                loaded = LoadedBeat(self._mixer, path)
+                loaded = self._take_prepared(path) or LoadedBeat(self._mixer, path)
             except (pygame.error, OSError, MemoryError) as error:
                 raise PreviewError(f"This file cannot be played:\n{path.name}") from error
             self.stop()
@@ -162,6 +210,7 @@ class Preview:
         return self._loaded.section if self._loaded else None
 
     def stop(self) -> None:
+        self._forget_prepared()
         if self._is_ready():
             if self._loaded:
                 self._loaded.channel.stop()
