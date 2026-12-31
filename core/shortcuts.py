@@ -3,6 +3,7 @@ from tkinter import ttk
 
 from core.dialogs import new_window, show_centered
 from core.theme import load_theme
+from core.version import VERSION
 
 CLASS = "Shortcuts"  # how an open window is found again
 SHORTCUTS = (
@@ -36,6 +37,8 @@ def show_shortcuts(parent: tk.Misc) -> tk.Toplevel:
         ttk.Label(window, text=keys).grid(row=row, column=0, sticky="w", pady=(gap, 0))
         ttk.Label(window, text=effect, style="MutedBody.TLabel").grid(
             row=row, column=1, sticky="w", padx=(line * 2, 0), pady=(gap, 0))
+    ttk.Label(window, text=f"Beatfinder {VERSION}", style="Muted.TLabel").grid(
+        row=len(SHORTCUTS), column=0, columnspan=2, sticky="w", pady=(line, 0))
     for key in ("<Escape>", "<F1>"):
         window.bind(key, lambda _: window.destroy())
     show_centered(window, parent)

@@ -30,6 +30,34 @@ def beat(tmp_path):
     return path
 
 
+class Decoder:
+    """Notes which files are decoded, and can hold one up as if it was long."""
+
+    def __init__(self, sound):
+        self._sound = sound
+        self.files = []
+        self.started = threading.Event()
+        self.go_on = threading.Event()
+        self.go_on.set()
+
+    def __call__(self, *file, **options):
+        if file:
+            self.files.append(file[0])
+            self.started.set()
+            self.go_on.wait(5)
+        return self._sound(*file, **options)
+
+
+@pytest.fixture
+def decoder(preview, monkeypatch):
+    import pygame
+
+    decoder = Decoder(pygame.mixer.Sound)
+    monkeypatch.setattr(pygame.mixer, "Sound", decoder)
+    yield decoder
+    decoder.go_on.set()  # the preview waits for it when it is closed
+
+
 def test_plays_and_stops(preview, beat):
     assert preview.is_playing is False
     preview.play(beat)
@@ -332,9 +360,120 @@ def test_no_waveform_without_an_audio_device(monkeypatch, beat):
     preview.close()
 
 
+def test_waveform_that_nobody_wants_any_more_is_not_decoded(preview, beat, decoder):
+    assert preview.waveform(beat, lambda: False) is None
+    assert decoder.files == []
+
+
+def test_closing_does_not_decode_the_beats_that_still_wait(preview, beat, decoder):
+    decoder.go_on.clear()
+    threads = [threading.Thread(target=preview.waveform, args=(beat,)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    assert decoder.started.wait(5)
+    closing = threading.Thread(target=preview.close)
+    closing.start()
+    time.sleep(0.1)  # until it waits as well
+    decoder.go_on.set()
+    for thread in [*threads, closing]:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert decoder.files == [beat]
+
+
 def test_closing_waits_for_a_waveform(preview, beat):
     thread = threading.Thread(target=preview.waveform, args=(beat,))
     thread.start()
     preview.close()
     thread.join(5)
     assert not thread.is_alive()
+
+
+def finish_preparing(preview, decoder):
+    assert decoder.started.wait(5)
+    with preview._measuring:  # the preview holds it until the beat is in memory
+        pass
+
+
+def test_prepared_beat_is_decoded_only_once(preview, counting, decoder):
+    preview.prepare(counting)
+    preview.prepare(counting)
+    finish_preparing(preview, decoder)
+    preview.loop(counting, 1, 1.5)
+    assert heard(preview) == list(range(RATE, RATE * 3 // 2))
+    preview.prepare(counting)  # already loaded
+    time.sleep(0.1)
+    assert decoder.files == [counting]
+
+
+def test_section_waits_for_a_beat_that_is_still_being_prepared(preview, counting, decoder):
+    decoder.go_on.clear()
+    preview.prepare(counting)
+    assert decoder.started.wait(5)
+    threading.Timer(0.2, decoder.go_on.set).start()
+    preview.loop(counting, 1, 1.5)
+    assert preview.section == (1, 1.5) and preview.is_playing is True
+    assert decoder.files == [counting]
+
+
+def test_section_does_not_wait_for_a_waveform(preview, counting, decoder):
+    with preview._measuring:  # as if a waveform was measured
+        preview.prepare(counting)
+        looping = threading.Thread(target=preview.loop, args=(counting, 1, 1.5), daemon=True)
+        looping.start()
+        looping.join(3)
+        assert not looping.is_alive()
+        assert preview.section == (1, 1.5)
+    time.sleep(0.1)
+    assert decoder.files == [counting]
+
+
+def test_preparing_a_beat_that_is_gone_leaves_the_other_one_playing(preview, beat, tmp_path, decoder):
+    preview.play(beat)
+    preview.prepare(tmp_path / "gone.mp3")
+    finish_preparing(preview, decoder)
+    with pytest.raises(PreviewError, match="This file cannot be played:\ngone.mp3"):
+        preview.loop(tmp_path / "gone.mp3", 1, 1.5)
+    assert preview.is_playing is True and preview.duration == pytest.approx(5, abs=0.1)
+
+
+def test_preparing_does_not_touch_what_is_playing(preview, beat, counting, decoder):
+    preview.play(beat)
+    before = preview.position
+    preview.prepare(counting)
+    finish_preparing(preview, decoder)
+    time.sleep(0.2)
+    assert preview.is_playing is True and preview.section is None
+    assert before < preview.position < 3
+
+
+def test_another_beat_than_the_prepared_one_can_be_repeated(preview, beat, counting, decoder):
+    preview.prepare(beat)
+    finish_preparing(preview, decoder)
+    preview.loop(counting, 1, 1.5)
+    assert heard(preview) == list(range(RATE, RATE * 3 // 2))
+
+
+def test_stopping_forgets_the_prepared_beat(preview, counting, decoder):
+    preview.prepare(counting)
+    finish_preparing(preview, decoder)
+    preview.stop()
+    preview.loop(counting, 1, 1.5)
+    assert decoder.files == [counting, counting]
+
+
+def test_stopped_before_its_turn_nothing_is_prepared(preview, counting, decoder):
+    with preview._measuring:
+        preview.prepare(counting)
+        preview.stop()
+    time.sleep(0.1)
+    assert decoder.files == []
+
+
+def test_preparing_without_an_audio_device_raises_nothing(monkeypatch, beat):
+    monkeypatch.setenv("SDL_AUDIODRIVER", "does-not-exist")
+    preview = Preview()
+    preview.prepare(beat)
+    with pytest.raises(PreviewError, match="No audio device found."):
+        preview.loop(beat, 1, 1.5)
+    preview.close()

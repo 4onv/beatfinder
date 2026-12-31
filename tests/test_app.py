@@ -30,6 +30,7 @@ class SilentPreview:
         self.loop_error = None
         self.waveforms = {}
         self.asked = []
+        self.prepared = []
 
     @property
     def duration(self):
@@ -40,9 +41,14 @@ class SilentPreview:
         if self.section and not self.section[0] <= seconds < self.section[1]:
             self.section = None
 
-    def waveform(self, path):
+    def waveform(self, path, wanted=lambda: True):
+        if not wanted():
+            return None
         self.asked.append(path.stem)
         return self.waveforms.get(path.stem)
+
+    def prepare(self, path):
+        self.prepared.append(path.stem)
 
     def loop(self, path, start, end):
         if self.loop_error:
@@ -990,6 +996,7 @@ def test_autoplay_follows_the_search_and_the_order(autoplay):
 
 
 def test_autoplay_skips_the_versions_of_a_closed_group(autoplay, versions):
+    autoplay.tree.item(versions, open=False)  # with the keyboard focus a beat was selected, and the scan opened its group
     play_row(autoplay, versions)
     end_beat(autoplay)
     assert autoplay.preview.played == ["Gameboy 160bpm bmin_3", "was geht 140bpm gmin"]
@@ -1168,6 +1175,25 @@ def test_right_drag_to_the_left_marks_the_same(app):
     assert app.preview.section == pytest.approx((50, 99.5), abs=0.5)
 
 
+def test_beat_is_prepared_once_while_a_section_is_marked(app):
+    play_row(app, app.tree.get_children()[0])
+    mouse(app, "<ButtonPress-3>", 0.25)
+    assert app.preview.prepared == []
+    for place in (0.3, 0.4, 0.5):
+        mouse(app, "<B3-Motion>", place)
+        assert app.preview.prepared == [GAMEBOY]
+    mouse(app, "<ButtonRelease-3>", 0.5)
+    assert app.preview.prepared == [GAMEBOY]
+
+
+def test_right_click_prepares_nothing(app):
+    play_row(app, app.tree.get_children()[0])
+    mouse(app, "<ButtonPress-3>", 0.3)
+    mouse(app, "<B3-Motion>", 0.3)
+    mouse(app, "<ButtonRelease-3>", 0.3)
+    assert app.preview.prepared == []
+
+
 def test_section_is_shown_while_it_is_marked(app):
     play_row(app, app.tree.get_children()[0])
     mouse(app, "<ButtonPress-3>", 0.25)
@@ -1272,8 +1298,8 @@ def test_late_waveform_of_another_beat_is_not_shown(seen):
     ready = threading.Event()
     load = seen.preview.waveform
 
-    def slow(path):
-        waveform = load(path)
+    def slow(path, wanted):
+        waveform = load(path, wanted)
         if path.stem == GEHT:
             ready.wait(3)
         return waveform
@@ -1286,6 +1312,72 @@ def test_late_waveform_of_another_beat_is_not_shown(seen):
     ready.set()
     let_time_pass(seen)
     assert seen.waveform.duration == 200
+
+
+def test_known_waveform_is_shown_at_once(seen):
+    first, second, _ = seen.tree.get_children()
+    seen.tree.selection_set(second)
+    wait(seen, lambda: seen.waveform and seen.waveform.duration == 100)
+    seen.tree.selection_set(first)
+    seen.window.update()
+    assert seen.waveform and seen.waveform.duration == 200
+    assert max(bar_heights(seen)) > 4
+    let_time_pass(seen)
+    assert seen.preview.asked == [GAMEBOY, GEHT]
+
+
+def test_only_so_many_waveforms_are_remembered(seen, monkeypatch):
+    monkeypatch.setattr(app_module, "MOST_WAVEFORMS", 1)
+    first, second, _ = seen.tree.get_children()
+    for row in (second, first):
+        seen.tree.selection_set(row)
+        seen.window.update()
+        wait(seen, lambda: seen.waveform)
+    assert seen.preview.asked == [GAMEBOY, GEHT, GAMEBOY]
+
+
+def test_beat_that_was_exported_again_gets_a_new_waveform(seen, stick):
+    seen.preview.waveforms[GAMEBOY] = Waveform([1.0], 180)
+    add_beat(stick, GAMEBOY, -1)
+    rescan(seen)
+    seen.tree.selection_set(seen.tree.get_children()[0])
+    wait(seen, lambda: seen.waveform and seen.waveform.duration == 180)
+    assert seen.preview.asked == [GAMEBOY, GAMEBOY]
+
+
+def test_returning_to_a_beat_that_is_still_loading_shows_it_without_loading_it_twice(app):
+    app.preview.waveforms = {GAMEBOY: Waveform([0.5, 1.0], 200), GEHT: Waveform([1.0, 0.5], 100)}
+    first, second, _ = app.tree.get_children()
+    one_at_a_time, ready = threading.Lock(), threading.Event()  # like the real preview
+    load = app.preview.waveform
+
+    def slow(path, wanted):
+        with one_at_a_time:
+            waveform = load(path, wanted)
+            ready.wait(3)
+            return waveform
+
+    app.preview.waveform = slow
+    app.tree.selection_set(first)
+    wait(app, lambda: app.preview.asked)
+    for row in (second, first):
+        app.tree.selection_set(row)
+        let_time_pass(app)
+    assert app.waveform is None
+    ready.set()
+    wait(app, lambda: app.waveform)
+    let_time_pass(app)
+    assert app.waveform.duration == 200
+    assert max(bar_heights(app)) > 4
+    assert app.preview.asked == [GAMEBOY]
+
+
+def test_beat_without_a_waveform_is_asked_again(seen):
+    first, second, third = seen.tree.get_children()
+    for row in (third, first, third):
+        seen.tree.selection_set(row)
+        let_time_pass(seen)
+    assert seen.preview.asked == [GAMEBOY, LOS, LOS]
 
 
 def test_beat_without_a_waveform_has_flat_bars(app):
@@ -1865,6 +1957,17 @@ def test_all_columns_fit_into_the_window(app, size):
     app.window.update()
     shown = app.tree["displaycolumns"]
     assert sum(app.tree.column(column, "width") for column in ("#0", *shown)) <= app.tree.winfo_width()
+
+
+@pytest.mark.parametrize("size", ["default", "smallest"])
+def test_all_columns_fit_if_the_screen_is_too_narrow_for_the_window(tk_root, stick, size):
+    window = tk.Toplevel(tk_root)
+    line = load_theme(tk_root).line
+    window.maxsize(line * 67, line * 60)  # as Windows limits it to the screen, such as 1024 pixels
+    app = App(window, stick, stick / "config.json", SilentPreview())
+    wait(app, lambda: not app.scanning)
+    test_all_columns_fit_into_the_window(app, size)
+    app.close()
 
 
 @pytest.mark.parametrize("modified, expected", [(NOON, "2026-12-28"), (0.0, ""), (-1e11, ""), (1e12, "")])
@@ -2615,6 +2718,17 @@ def test_zip_is_finished_even_if_the_window_is_closed(app, tmp_path, save_as, he
     assert len(zipfile.ZipFile(tmp_path / "x.zip").namelist()) == 3
 
 
+def test_closing_while_a_zip_is_written_leaves_no_timer_that_another_window_could_get(app, tk_root, save_as, held_zip):
+    """Tkinter names a callback after its address and function. A new lambda can get the name of one that is gone."""
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    app.close()
+    call = tk_root.tk.call
+    timers = [str(call("after", "info", timer)) for timer in tk_root.tk.splitlist(call("after", "info"))]
+    assert [timer for timer in timers if "<lambda>" in timer] == []
+
+
 @pytest.mark.parametrize("saving", [False, True])
 def test_footer_fits_into_the_smallest_window(app, save_as, held_zip, saving):
     save_as("x.zip")
@@ -2669,15 +2783,18 @@ def let_a_tooltip_open(app):
 
 
 def test_long_name_is_cut_and_a_wider_window_shows_more(app, long_row):
+    smallest = "{}x{}".format(*app.window.minsize())  # a wider one than at the start may not fit on the screen
+    app.window.geometry(smallest)
     app.window.update()
+    wait(app, lambda: not app.fit_job)
     narrow = app.tree.set(long_row, "name")
     assert narrow.endswith("…") and LONG.startswith(narrow[:-1])
-    app.window.geometry(f"{app.line * 85}x{app.line * 40}")
+    app.window.geometry(f"{app.line * 68}x{app.line * 40}")
     wait(app, lambda: len(app.tree.set(long_row, "name")) > len(narrow))
     app.window.update()
     wide = app.tree.set(long_row, "name")
     assert load_theme(app.window).body.measure(wide) <= app.tree.column("name", "width") - 8
-    app.window.geometry(f"{app.line * 68}x{app.line * 40}")
+    app.window.geometry(smallest)
     wait(app, lambda: app.tree.set(long_row, "name") == narrow)
 
 

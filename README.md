@@ -132,6 +132,8 @@ Up and down also work after you click a button or type in a search field, withou
 
 You can also drag the selected beats out of the list with the mouse and drop them into Explorer, Discord or another program. This always copies the files, your beats stay where they are. A beat that is not selected is dragged alone.
 
+The version of Beatfinder is at the bottom of the `Shortcuts` window, and in the properties of `Beatfinder.exe` under `Details`.
+
 The bar at the bottom shows how far the beat has played. Click it to jump to a position, or drag it.
 
 ## What is not shown
