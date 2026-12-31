@@ -2626,3 +2626,152 @@ def test_footer_fits_into_the_smallest_window(app, save_as, held_zip, saving):
     app.window.update()
     footer = app.zip_button.master
     assert footer.winfo_reqwidth() <= footer.winfo_width()
+
+
+LONG = "night drive " * 8 + "home"  # 100 characters
+
+
+@pytest.fixture
+def long_row(app, stick):
+    add_beat(stick, f"{LONG} 140bpm gmin", -1, "long")
+    rescan(app)
+    return app.tree.get_children()[0]
+
+
+def cell_center(app, row, column):
+    app.window.update()
+    x, y, width, height = app.tree.bbox(row, column)
+    return x + width // 2, y + height // 2
+
+
+def move_mouse(app, row, column, right=0):
+    x, y = cell_center(app, row, column)
+    app.tree.event_generate("<Motion>", x=x + right, y=y)
+    app.window.update()
+
+
+def rest(app, row, column):
+    move_mouse(app, row, column)
+    wait(app, lambda: app.tooltip.text)
+    return app.tooltip.text
+
+
+@pytest.fixture
+def short_delay(monkeypatch):
+    monkeypatch.setattr(app_module, "TOOLTIP_DELAY_MS", 20)
+
+
+def let_a_tooltip_open(app):
+    end = time.monotonic() + 0.1
+    while time.monotonic() < end:
+        app.window.update()
+        time.sleep(0.005)
+
+
+def test_long_name_is_cut_and_a_wider_window_shows_more(app, long_row):
+    app.window.update()
+    narrow = app.tree.set(long_row, "name")
+    assert narrow.endswith("…") and LONG.startswith(narrow[:-1])
+    app.window.geometry(f"{app.line * 85}x{app.line * 40}")
+    wait(app, lambda: len(app.tree.set(long_row, "name")) > len(narrow))
+    app.window.update()
+    wide = app.tree.set(long_row, "name")
+    assert load_theme(app.window).body.measure(wide) <= app.tree.column("name", "width") - 8
+    app.window.geometry(f"{app.line * 68}x{app.line * 40}")
+    wait(app, lambda: app.tree.set(long_row, "name") == narrow)
+
+
+def test_dragging_the_edge_of_a_column_fits_the_text_again(app, long_row):
+    app.window.update()
+    before = app.tree.set(long_row, "name")
+    x, y, width, _ = app.tree.bbox(long_row, "name")
+    edge = x + width - 1
+    app.tree.event_generate("<ButtonPress-1>", x=edge, y=y // 2)
+    app.tree.event_generate("<B1-Motion>", x=edge - app.line * 5, y=y // 2)
+    app.tree.event_generate("<ButtonRelease-1>", x=edge - app.line * 5, y=y // 2)
+    assert app.tree.column("name", "width") < width
+    wait(app, lambda: len(app.tree.set(long_row, "name")) < len(before))
+
+
+def test_beat_with_a_cut_name_is_copied_and_dragged_as_the_real_file(app, long_row, copied, dragged):
+    drag(app, long_row, "name")
+    app.copy_beats()
+    assert copied == dragged == [f"{LONG} 140bpm gmin"]
+
+
+def test_many_tags_are_cut_and_can_be_read_in_full(app, short_delay):
+    row = app.tree.get_children()[0]
+    app._mark([app.rows[row]], lambda: app.marks.set_tag([app.rows[row]], "sold", True))
+    move_mouse(app, row, "tags")
+    let_a_tooltip_open(app)
+    assert app.tree.set(row, "tags") == "sold" and app.tooltip.text == ""
+    for tag in ("for Juli", "for Jakob", "used in a video"):
+        app._mark([app.rows[row]], lambda: app.marks.set_tag([app.rows[row]], tag, True))
+    assert app.tree.set(row, "tags").endswith("…")
+    move_mouse(app, row, "name")
+    assert sorted(rest(app, row, "tags").split(", ")) == ["for Jakob", "for Juli", "sold", "used in a video"]
+
+
+def test_resting_on_a_cell_shows_all_of_it(app, short_delay):
+    row = app.tree.get_children()[0]
+    assert rest(app, row, "name") == "Gameboy 160bpm bmin.mp3"
+    move_mouse(app, row, "bpm")
+    assert app.tooltip.text == ""
+    assert rest(app, row, "folder") == "Beats/Gameboy 160bpm bmin"
+
+
+def test_tooltip_waits_until_the_mouse_rests(app):
+    row = app.tree.get_children()[0]
+    move_mouse(app, row, "name")
+    let_a_tooltip_open(app)
+    assert app.tooltip.text == ""
+
+
+def test_moving_within_a_cell_does_not_close_the_tooltip(app, short_delay):
+    row = app.tree.get_children()[0]
+    rest(app, row, "name")
+    move_mouse(app, row, "name", right=5)
+    assert app.tooltip.text == "Gameboy 160bpm bmin.mp3"
+
+
+@pytest.mark.parametrize("end", [
+    lambda app: app.tree.event_generate("<Leave>"),
+    lambda app: app.tree.event_generate("<MouseWheel>", delta=-120),
+    lambda app: press(app, "<space>"),
+    lambda app: press(app, "<Down>"),
+    lambda app: (app.name_entry.focus_force(), app.window.update(), app.name_entry.event_generate("<w>")),
+    lambda app: app.update_results(),
+], ids=["leaving", "wheel", "space", "arrow", "typing", "new list"])
+def test_tooltip_closes(app, short_delay, end):
+    rest(app, app.tree.get_children()[0], "name")
+    end(app)
+    assert app.tooltip.text == ""
+    let_a_tooltip_open(app)
+    assert app.tooltip.text == ""
+
+
+def test_new_search_closes_the_tooltip(app, short_delay):
+    rest(app, app.tree.get_children()[0], "name")
+    find(app, "was")
+    assert app.tooltip.text == ""
+
+
+def test_pressing_the_mouse_closes_the_tooltip_and_dragging_still_works(app, short_delay, dragged):
+    row = app.tree.get_children()[0]
+    rest(app, row, "name")
+    x, y = cell_center(app, row, "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
+    assert app.tooltip.text == ""
+    app.tree.event_generate("<B1-Motion>", x=x, y=y + 100)
+    app.tree.event_generate("<ButtonRelease-1>", x=x, y=y + 100)
+    assert dragged == ["Gameboy 160bpm bmin"]
+
+
+def test_press_before_the_tooltip_opens_keeps_it_away(app, short_delay):
+    row = app.tree.get_children()[0]
+    move_mouse(app, row, "name")
+    x, y = cell_center(app, row, "name")
+    app.tree.event_generate("<ButtonPress-1>", x=x, y=y)
+    app.tree.event_generate("<ButtonRelease-1>", x=x, y=y)
+    let_a_tooltip_open(app)
+    assert app.tooltip.text == ""

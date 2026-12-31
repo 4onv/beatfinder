@@ -116,6 +116,8 @@ class Theme:
         self.style.configure("Title.TLabel", font=self.title)
         self.style.configure("Caption.TLabel", font=self.caption, foreground=MUTED)
         self.style.configure("Muted.TLabel", font=self.small, foreground=MUTED)
+        self.style.configure(
+            "Tooltip.TLabel", background=FIELD, font=self.small, padding=(round(self.line * 0.5), round(self.line * 0.3)))
         self.style.configure("Hint.TFrame", background=PANEL)
         self.style.configure("Hint.TLabel", background=PANEL, foreground=MUTED, font=self.strong)
         self.style.configure("HintIcon.TLabel", background=PANEL, foreground=ACCENT, font=self.big_icon)

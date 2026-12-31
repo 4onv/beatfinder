@@ -15,6 +15,7 @@ from core.dialogs import ask_tag
 from core.dragging import drag_files
 from core.explorer import show_in_explorer
 from core.fingerprint import KnownFile
+from core.fit import Fitter
 from core.groups import Group, group_beats, group_key, sort_groups
 from core.location import drive_id, find_beats_folder
 from core.marks import FileCheck, Marks, MarksError
@@ -29,6 +30,7 @@ from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
 )
+from core.tooltip import Tooltip
 from core.waveform import Waveform, WaveformBar
 
 TITLE = "Beatfinder"
@@ -38,6 +40,7 @@ PREVIEW_POLL_MS = 100
 LOOP_POLL_MS = 10  # near the end of a beat, for a short pause before Loop starts it again
 NEAR_END = 0.2  # seconds. Redrawing takes too long to look that often all the time.
 WAVEFORM_DELAY_MS = 150  # nothing is loaded for beats that are only passed with the arrow keys
+TOOLTIP_DELAY_MS = 500
 CLICK_PIXELS = 4  # a shorter movement with the right button on the progress bar is a click
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
@@ -57,6 +60,7 @@ NOT_USED = "\u2003"  # as wide as ✓
 PLAYING_MARK = "▶"
 VERSION_MARK = "└"
 STAR, NO_STAR = "★", "☆"
+CELL_PADDING = 8  # Tk leaves 4 pixels free on each side
 SORTABLE = {"name": "NAME", "bpm": "BPM", "key": "KEY", "folder": "FOLDER", "date": "DATE"}
 ICON_MUSIC = "\uec4f"
 ICON_VOLUME = "\ue767"
@@ -118,6 +122,10 @@ class App:
         self.waveform_job: str | None = None
         self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
         self.clicked_in_selection = ""  # this row alone is selected on release, unless the selection is dragged
+        self.widths: dict[str, int] = {}  # the text in these columns is cut to so many pixels
+        self.fit_job: str | None = None
+        self.pointed = "", ""  # the row and column under the mouse
+        self.tooltip_job: str | None = None
         self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
         self.scanning = False
         self.saving = 0  # how many beats are being written into a ZIP
@@ -206,6 +214,7 @@ class App:
         self.rescan_button.grid(row=0, column=4)
 
         self._build_player(line, side).grid(row=4, column=0, sticky="ew")
+        self._build_tooltip()
         self._show_hint(True)
         self._update_player()
 
@@ -300,9 +309,22 @@ class App:
         self.tree.bind("<ButtonRelease-1>", self._on_release)
         self.tree.bind("<Double-1>", self._on_double_click)
         self.tree.bind("<Triple-1>", self._on_more_clicks)
-        self.tree.bind("<Motion>", lambda event: self._hover(self.tree.identify_row(event.y)))
-        self.tree.bind("<Leave>", lambda _: self._hover(""))
+        self.tree.bind("<Motion>", self._on_motion)
+        self.tree.bind("<Leave>", self._on_leave)
+        self.fitter = Fitter(load_theme(self.window).body.measure)
+        self.tree.bind("<Configure>", self._schedule_fit)
         return table
+
+    def _build_tooltip(self) -> None:
+        """Every widget gets one more bindtag, so that nothing it does itself is replaced or stopped."""
+        tag = f"HideTooltip{self.window}"
+        for event in ("<Key>", "<Button>", "<MouseWheel>"):
+            self.window.bind_class(tag, event, lambda _: self._hide_tooltip())
+        widgets = [self.window]
+        for widget in widgets:
+            widgets += widget.winfo_children()
+            widget.bindtags((tag, *widget.bindtags()))
+        self.tooltip = Tooltip(self.window)
 
     def _build_player(self, line: int, side: int) -> ttk.Frame:
         player = ttk.Frame(self.window, style="Player.TFrame", padding=(side, round(line * 0.8)))
@@ -525,6 +547,8 @@ class App:
         opened = {group_key(self.rows[row]) for row in self.tree.get_children() if self._is_open(row)}
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
+        self._hide_tooltip()
+        self._measure_columns()
         for index, group in enumerate(groups):
             stripe = ("odd",) if index % 2 else ()
             others = len(group.others)
@@ -549,17 +573,41 @@ class App:
         self._update_player()
 
     def _insert(self, parent: str, beat: Beat, versions: str, tags: tuple[str, ...]) -> str:
-        values = (
-            shown_name(beat.name), beat.bpm or "", beat.key or "", shown_folder(beat.folder, beat.name), versions,
-            format_date(beat.modified), *self._marks_of(beat),
-        )
+        name, folder = (self.fitter.fit(self._text(beat, column), self.widths[column]) for column in ("name", "folder"))
+        values = (name, beat.bpm or "", beat.key or "", folder, versions, format_date(beat.modified), *self._marks_of(beat))
         row = self.tree.insert(parent, "end", values=values, tags=tags)
         self.rows[row] = beat
         return row
 
     def _marks_of(self, beat: Beat) -> tuple[str, str]:
         mark = self.marks.get(beat)
-        return STAR if mark.favourite else NO_STAR, ", ".join(mark.tags)
+        return STAR if mark.favourite else NO_STAR, self.fitter.fit(", ".join(mark.tags), self.widths["tags"])
+
+    def _text(self, beat: Beat, column: str) -> str:
+        """Before it is cut to the width of the column."""
+        if column == "name":
+            return shown_name(beat.name)
+        if column == "folder":
+            return shown_folder(beat.folder, beat.name)
+        return ", ".join(self.marks.get(beat).tags)
+
+    def _measure_columns(self) -> None:
+        self.widths = {column: self.tree.column(column, "width") - CELL_PADDING for column in ("name", "folder", "tags")}
+
+    def _schedule_fit(self, _=None) -> None:
+        if not self.fit_job:
+            self.fit_job = self.window.after_idle(self._fit_rows)
+
+    def _fit_rows(self) -> None:
+        self.fit_job = None
+        before = self.widths
+        self._measure_columns()
+        for column in [column for column, width in self.widths.items() if width != before.get(column)]:
+            for row, beat in self.rows.items():
+                text = self._text(beat, column)
+                fitted = self.fitter.fit(text, self.widths[column])
+                if fitted != self.fitter.fit(text, before[column]):  # Tk would take far longer than this check
+                    self.tree.set(row, column, fitted)
 
     def toggle_favourite(self, beat: Beat | None = None) -> None:
         beats = [beat] if beat else self.selected_beats()
@@ -692,8 +740,44 @@ class App:
             self.hint.place_forget()
             self.result_count.grid()
 
-    def _hover(self, row: str) -> None:
-        self._move_tag("hover", row)
+    def _on_motion(self, event: tk.Event) -> None:
+        self._move_tag("hover", self.tree.identify_row(event.y))
+        cell = self._cell(event)
+        if cell != self.pointed:
+            self._hide_tooltip()
+            self.pointed = cell
+            if self._full_text(*cell):
+                x, y = event.x_root, event.y_root
+                self.tooltip_job = self.window.after(TOOLTIP_DELAY_MS, lambda: self._show_tooltip(x, y))
+
+    def _on_leave(self, _) -> None:
+        self._move_tag("hover", "")
+        self._hide_tooltip()
+        self.pointed = "", ""
+
+    def _show_tooltip(self, x: int, y: int) -> None:
+        self.tooltip_job = None
+        if text := self._full_text(*self.pointed):
+            self.tooltip.show(text, x, y)
+
+    def _hide_tooltip(self) -> None:
+        """The cell stays the same, so the tooltip only comes back after the mouse was somewhere else."""
+        if self.tooltip_job:
+            self.window.after_cancel(self.tooltip_job)
+            self.tooltip_job = None
+        self.tooltip.hide()
+
+    def _full_text(self, row: str, column: str) -> str:
+        """What the list does not show of this cell."""
+        beat = self.rows.get(row)
+        if not beat:
+            return ""
+        if column == "name":
+            return beat.path.name
+        if column == "folder":
+            return beat.folder
+        tags = self._text(beat, "tags")
+        return tags if column == "tags" and tags != self.tree.set(row, "tags") else ""
 
     def _move_tag(self, tag: str, row: str) -> None:
         self.tree.tk.call(self.tree, "tag", "remove", tag)
@@ -1155,6 +1239,7 @@ class App:
         return bool(event.state & (SHIFT | CONTROL))
 
     def _on_drag(self, event: tk.Event) -> None:
+        self._schedule_fit()  # the edge of a column may be moving
         if not self.pressed:
             return
         beat, x, y = self.pressed
@@ -1164,6 +1249,7 @@ class App:
             self.drag_beats(self._with_selection(beat))
 
     def _on_release(self, _) -> None:
+        self._schedule_fit()  # the edge of a column was dragged
         self.pressed = None
         row, self.clicked_in_selection = self.clicked_in_selection, ""
         if row in self.rows:  # a scan can have built the list again since the press
