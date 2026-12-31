@@ -29,6 +29,7 @@ from core.single import claim, show_window
 from core.theme import (
     ACCENT_LIGHT, BACKGROUND, FIELD, HOVER, MUTED, SELECTED, STRIPE, TEXT, darken_title_bar, load_theme,
 )
+from core.waveform import Waveform, WaveformBar
 
 TITLE = "Beatfinder"
 SEARCH_DELAY_MS = 50
@@ -36,6 +37,7 @@ QUEUE_POLL_MS = 10
 PREVIEW_POLL_MS = 100
 LOOP_POLL_MS = 10  # near the end of a beat, for a short pause before Loop starts it again
 NEAR_END = 0.2  # seconds. Redrawing takes too long to look that often all the time.
+WAVEFORM_DELAY_MS = 150  # nothing is loaded for beats that are only passed with the arrow keys
 CLICK_PIXELS = 4  # a shorter movement with the right button on the progress bar is a click
 START_VOLUME = 0.7
 PRELOAD_DELAY_MS = 100
@@ -111,6 +113,9 @@ class App:
         self.dragged_to: float | None = None
         self.marked_from: int | None = None  # the pixel on the progress bar where the right button was pressed
         self.marked: tuple[float, float] | None = None  # shown until the button is released
+        self.shown: Beat | None = None  # in the player
+        self.waveform: Waveform | None = None  # of the shown beat, once it is loaded
+        self.waveform_job: str | None = None
         self.pressed: tuple[Beat, int, int] | None = None  # where a drag of this beat may start
         self.clicked_in_selection = ""  # this row alone is selected on release, unless the selection is dragged
         self.keeps_playing = False  # the selection was last changed by something that must not switch the preview
@@ -167,8 +172,9 @@ class App:
         window.title(TITLE)
         window.iconphoto(False, theme.window_icon)
         window.configure(background=BACKGROUND)
-        window.geometry(f"{line * 68}x{line * 42}")
-        window.minsize(line * 51, line * 27)
+        height = min(line * 45, window.winfo_screenheight() - line * 6)  # leaves room for the taskbar
+        window.geometry(f"{line * 68}x{height}")
+        window.minsize(line * 51, line * 30)
         window.columnconfigure(0, weight=1)
         window.rowconfigure(2, weight=1)
         side = round(line * 1.4)
@@ -335,17 +341,15 @@ class App:
         row = ttk.Frame(player, style="Player.TFrame")
         row.columnconfigure(1, weight=1)
         ttk.Label(row, textvariable=self.elapsed, style="PlayerDetails.TLabel", width=5).grid(row=0, column=0)
-        self.progress_bar = ttk.Progressbar(row, variable=self.progress, maximum=1)
+        self.progress_bar = WaveformBar(row, height=line * 4)
         self.progress_bar.grid(row=0, column=1, sticky="ew", padx=(0, line // 2))
         ttk.Label(row, textvariable=self.total, style="PlayerDetails.TLabel", width=5, anchor="e").grid(row=0, column=2)
-        self.section_mark = tk.Frame(self.progress_bar, background=ACCENT_LIGHT, height=max(2, line // 6), cursor="hand2")
-        for widget in (self.progress_bar, self.section_mark):
-            widget.bind("<ButtonPress-1>", self._drag_progress)
-            widget.bind("<B1-Motion>", lambda event: self.dragged_to is not None and self._drag_progress(event))
-            widget.bind("<ButtonRelease-1>", self._drop_progress)
-            widget.bind("<ButtonPress-3>", self._start_section)
-            widget.bind("<B3-Motion>", self._drag_section)
-            widget.bind("<ButtonRelease-3>", self._drop_section)
+        self.progress_bar.bind("<ButtonPress-1>", self._drag_progress)
+        self.progress_bar.bind("<B1-Motion>", lambda event: self.dragged_to is not None and self._drag_progress(event))
+        self.progress_bar.bind("<ButtonRelease-1>", self._drop_progress)
+        self.progress_bar.bind("<ButtonPress-3>", self._start_section)
+        self.progress_bar.bind("<B3-Motion>", self._drag_section)
+        self.progress_bar.bind("<ButtonRelease-3>", self._drop_section)
         return row
 
     def rescan(self) -> None:
@@ -714,6 +718,8 @@ class App:
             self.tree.item(playing_row, text=PLAYING_MARK)
 
         beat = self._player_beat()
+        if beat != self.shown:
+            self._load_waveform(beat)
         self.player_title.set(beat.name if beat else NOTHING_SELECTED)
         details = (f"{beat.bpm} BPM" if beat.bpm else "", beat.key) if beat else ()
         self.player_details.set(" · ".join(detail for detail in details if detail))
@@ -734,29 +740,61 @@ class App:
             else:
                 widget.grid_remove()
 
+    def _load_waveform(self, beat: Beat | None) -> None:
+        self._cancel_drags()
+        self.shown, self.waveform = beat, None
+        self.progress_bar.show_peaks(())
+        if self.waveform_job:
+            self.window.after_cancel(self.waveform_job)
+            self.waveform_job = None
+        if not beat:
+            return
+        result = queue.SimpleQueue()
+
+        def load() -> None:
+            self.waveform_job = None
+            threading.Thread(target=lambda: result.put(self.preview.waveform(beat.path)), daemon=True).start()
+            take()
+
+        def take() -> None:
+            if beat != self.shown:
+                return
+            try:
+                self.waveform = result.get_nowait()
+            except queue.Empty:
+                self.window.after(QUEUE_POLL_MS, take)
+                return
+            if self.waveform:
+                self.progress_bar.show_peaks(self.waveform.peaks)
+                self._update_progress()
+
+        self.waveform_job = self.window.after(WAVEFORM_DELAY_MS, load)
+
+    def _duration(self) -> float:
+        if self.playing:
+            return self.preview.duration
+        return self.waveform.duration if self.waveform else 0
+
     def _update_progress(self) -> None:
-        duration = self.preview.duration if self.playing else 0
-        self.progress_bar.state(["!disabled" if duration else "disabled"])
-        self.progress_bar.configure(cursor="hand2" if duration else "")
+        duration = self._duration()
+        self.progress_bar.configure(cursor="hand2" if duration and self.playing else "")
         section = self.marked or self.preview.section
-        if duration and section:
-            start, end = section
-            self.section_mark.place(relx=start / duration, relwidth=(end - start) / duration, rely=1, anchor="sw")
-        else:
-            self.section_mark.place_forget()
+        self.progress_bar.show_section((section[0] / duration, section[1] / duration) if duration and section else None)
         if not duration:
             self.progress.set(0)
+            self.progress_bar.show_progress(0)
             self.elapsed.set(NO_TIME)
             self.total.set(NO_TIME)
             return
         position = self.preview.position if self.dragged_to is None else self.dragged_to * duration
         self.progress.set(position / duration)
+        self.progress_bar.show_progress(position / duration)
         self.elapsed.set(format_time(position))
         self.total.set(format_time(duration))
 
     def _drag_progress(self, event: tk.Event) -> None:
         if self.playing and self.preview.duration:
-            self.dragged_to = self._fraction(self._pixel(event))
+            self.dragged_to = self._fraction(event.x)
             self._update_progress()
 
     def _drop_progress(self, _) -> None:
@@ -765,26 +803,22 @@ class App:
             self.dragged_to = None
             self._update_progress()
 
-    def _pixel(self, event: tk.Event) -> int:
-        return event.x_root - self.progress_bar.winfo_rootx()  # event.x can refer to the strip on the bar
-
     def _fraction(self, pixel: int) -> float:
         return min(max(pixel / self.progress_bar.winfo_width(), 0), 1)
 
     def _start_section(self, event: tk.Event) -> None:
-        if self.playing and self.preview.duration:
-            self.marked_from = self._pixel(event)
+        if self._duration():
+            self.marked_from = event.x
 
     def _drag_section(self, event: tk.Event) -> None:
-        duration = self.preview.duration
+        duration = self._duration()
         if self.marked_from is None or not duration:
             return
-        pixel = self._pixel(event)
-        if abs(pixel - self.marked_from) < CLICK_PIXELS:
+        if abs(event.x - self.marked_from) < CLICK_PIXELS:
             self.marked = None
         else:
-            start, end = (self._fraction(place) * duration for place in (self.marked_from, pixel))
-            self.marked = fit_section(start, end, duration, self.playing.bpm)
+            start, end = (self._fraction(place) * duration for place in (self.marked_from, event.x))
+            self.marked = fit_section(start, end, duration, self.shown.bpm)
         self._update_progress()
 
     def _drop_section(self, event: tk.Event) -> None:
@@ -795,13 +829,14 @@ class App:
         self.marked_from = self.marked = None
         if section:
             try:
-                self.preview.loop(*section)
+                self.preview.loop(self.shown.path, *section)
+                self.playing = self.shown
                 self.loop.set(True)
             except PreviewError as error:
                 self._show_error(str(error))
         else:
             self.preview.unloop()
-        self._update_progress()
+        self._update_player()
 
     def _cancel_drags(self) -> None:
         self.dragged_to = self.marked_from = self.marked = None

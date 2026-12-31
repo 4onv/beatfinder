@@ -1,6 +1,7 @@
 import array
 import subprocess
 import sys
+import threading
 import time
 import wave
 from pathlib import Path
@@ -152,7 +153,7 @@ def heard(preview):
 
 def test_section_repeats(preview, beat):
     preview.play(beat)
-    preview.loop(1, 1.5)
+    preview.loop(beat, 1, 1.5)
     assert preview.position == pytest.approx(1, abs=0.1)
     time.sleep(0.8)
     assert preview.is_playing is True
@@ -163,13 +164,13 @@ def test_section_repeats(preview, beat):
 
 def test_section_is_cut_exactly(preview, counting):
     preview.play(counting)
-    preview.loop(1, 1.5)
+    preview.loop(counting, 1, 1.5)
     assert heard(preview) == list(range(RATE, RATE * 3 // 2))
 
 
 def test_jump_inside_the_section_stays_in_it(preview, counting):
     preview.play(counting)
-    preview.loop(1, 1.5)
+    preview.loop(counting, 1, 1.5)
     preview.seek(1.2)
     assert preview.section == (1, 1.5)
     assert preview.position == pytest.approx(1.2, abs=0.1)
@@ -179,7 +180,7 @@ def test_jump_inside_the_section_stays_in_it(preview, counting):
 
 def test_jump_outside_the_section_ends_it(preview, counting):
     preview.play(counting)
-    preview.loop(1, 1.5)
+    preview.loop(counting, 1, 1.5)
     preview.seek(3.25)
     assert preview.section is None
     assert preview.position == pytest.approx(3.25, abs=0.1)
@@ -188,7 +189,7 @@ def test_jump_outside_the_section_ends_it(preview, counting):
 
 def test_beat_plays_on_to_its_end_after_a_section(preview, beat):
     preview.play(beat)
-    preview.loop(4.3, 4.8)
+    preview.loop(beat, 4.3, 4.8)
     preview.unloop()
     assert preview.section is None
     assert preview.is_playing is True
@@ -200,8 +201,8 @@ def test_beat_plays_on_to_its_end_after_a_section(preview, beat):
 
 def test_another_section_replaces_the_first(preview, counting):
     preview.play(counting)
-    preview.loop(1, 1.5)
-    preview.loop(2, 3)
+    preview.loop(counting, 1, 1.5)
+    preview.loop(counting, 2, 3)
     assert preview.section == (2, 3)
     assert heard(preview) == list(range(RATE * 2, RATE * 3))
 
@@ -209,7 +210,7 @@ def test_another_section_replaces_the_first(preview, counting):
 @pytest.mark.parametrize("seconds", [-5, 5, 99])
 def test_seek_outside_the_beat_after_a_section_does_not_fail(preview, beat, seconds):
     preview.play(beat)
-    preview.loop(1, 1.5)
+    preview.loop(beat, 1, 1.5)
     preview.seek(seconds)
     assert preview.section is None
     preview.stop()
@@ -217,7 +218,7 @@ def test_seek_outside_the_beat_after_a_section_does_not_fail(preview, beat, seco
 
 def test_stop_ends_the_section_and_releases_the_file(preview, beat):
     preview.play(beat)
-    preview.loop(1, 1.5)
+    preview.loop(beat, 1, 1.5)
     preview.stop()
     assert preview.section is None
     assert preview.is_playing is False
@@ -226,18 +227,17 @@ def test_stop_ends_the_section_and_releases_the_file(preview, beat):
 
 def test_playing_again_starts_without_a_section(preview, beat):
     preview.play(beat)
-    preview.loop(1, 1.5)
+    preview.loop(beat, 1, 1.5)
     preview.play(beat)
     assert preview.section is None
     assert preview.position == pytest.approx(0, abs=0.2)
     assert preview._mixer.Channel(0).get_busy() is False
 
 
-def test_section_that_cannot_be_loaded_leaves_the_beat_playing(preview, beat, monkeypatch):
+def test_section_that_cannot_be_loaded_leaves_the_beat_playing(preview, beat):
     preview.play(beat)
-    monkeypatch.setattr(preview, "_path", beat.with_name("gone.wav"))
     with pytest.raises(PreviewError):
-        preview.loop(1, 1.5)
+        preview.loop(beat.with_name("gone.wav"), 1, 1.5)
     assert preview.section is None
     assert preview.is_playing is True
 
@@ -245,7 +245,7 @@ def test_section_that_cannot_be_loaded_leaves_the_beat_playing(preview, beat, mo
 def test_volume_applies_to_a_section(preview, beat):
     preview.set_volume(0.5)
     preview.play(beat)
-    preview.loop(1, 1.5)
+    preview.loop(beat, 1, 1.5)
     channel = preview._mixer.Channel(0)
     assert channel.get_volume() == pytest.approx(0.5, abs=0.01)
     preview.set_volume(0.25)
@@ -254,9 +254,56 @@ def test_volume_applies_to_a_section(preview, beat):
     assert channel.get_volume() == pytest.approx(0.25, abs=0.01)
 
 
-def test_section_without_a_playing_beat_does_nothing():
+def test_section_starts_a_beat_that_is_not_playing(preview, counting):
+    preview.loop(counting, 1, 1.5)
+    assert preview.is_playing is True
+    assert preview.section == (1, 1.5)
+    assert heard(preview) == list(range(RATE, RATE * 3 // 2))
+
+
+def test_section_of_another_beat_replaces_the_playing_one(preview, beat, counting):
+    preview.play(beat)
+    preview.loop(beat, 1, 1.5)
+    preview.loop(counting, 1, 1.5)
+    assert heard(preview) == list(range(RATE, RATE * 3 // 2))
+
+
+def test_leaving_a_section_without_one_does_nothing():
     preview = Preview()
-    preview.loop(1, 2)
     preview.unloop()
     assert preview.section is None
     assert preview.is_playing is False
+
+
+@pytest.mark.parametrize("playing", [False, True])
+def test_waveform_of_a_beat(preview, counting, playing):
+    if playing:
+        preview.play(counting)
+    waveform = preview.waveform(counting)
+    assert waveform.duration == pytest.approx(5, abs=0.05)
+    assert max(waveform.peaks) == 1
+    assert preview.is_playing is playing
+    preview.stop()
+    counting.unlink()
+
+
+def test_unreadable_beat_has_no_waveform(preview, tmp_path):
+    broken = tmp_path / "broken.mp3"
+    broken.write_bytes(b"not audio")
+    assert preview.waveform(broken) is None
+    assert preview.waveform(tmp_path / "gone.mp3") is None
+
+
+def test_no_waveform_without_an_audio_device(monkeypatch, beat):
+    monkeypatch.setenv("SDL_AUDIODRIVER", "does-not-exist")
+    preview = Preview()
+    assert preview.waveform(beat) is None
+    preview.close()
+
+
+def test_closing_waits_for_a_waveform(preview, beat):
+    thread = threading.Thread(target=preview.waveform, args=(beat,))
+    thread.start()
+    preview.close()
+    thread.join(5)
+    assert not thread.is_alive()

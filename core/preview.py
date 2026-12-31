@@ -4,6 +4,8 @@ import threading
 import time
 from pathlib import Path
 
+from core.waveform import Waveform, measure
+
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 
@@ -80,22 +82,44 @@ class Preview:
         self._volume = 1.0
         self._mixer = None
         self._sdl_mixer = None
+        self._opening = threading.Lock()
+        self._measuring = threading.Lock()  # the mixer must not be closed meanwhile
+        self._closed = False
         self._path: Path | None = None
         self._loaded: LoadedBeat | None = None  # plays instead of the file once a section was repeated
 
     def preload(self) -> None:
         threading.Thread(target=_load_pygame, daemon=True).start()
 
-    def play(self, path: Path) -> None:
-        pygame = _load_pygame()
+    def _open(self):
+        with self._opening:
+            pygame = _load_pygame()
+            if not pygame.mixer.get_init():
+                try:
+                    pygame.mixer.init()
+                except pygame.error as error:
+                    raise PreviewError("No audio device found.") from error
+                self._sdl_mixer = _load_sdl_mixer()
+            self._mixer = pygame.mixer
+            return pygame
 
-        self._mixer = pygame.mixer
-        if not self._mixer.get_init():
+    def waveform(self, path: Path) -> Waveform | None:
+        """None if the beat cannot be read. Takes a moment, so it is meant for a thread."""
+        with self._measuring:
+            if self._closed:
+                return None
             try:
-                self._mixer.init()
-            except pygame.error as error:
-                raise PreviewError("No audio device found.") from error
-            self._sdl_mixer = _load_sdl_mixer()
+                pygame = self._open()
+            except PreviewError:
+                return None  # playing explains it
+            try:
+                sound = pygame.mixer.Sound(path)
+                return Waveform(measure(memoryview(sound).cast("B").cast("h")), sound.get_length())
+            except (pygame.error, OSError, MemoryError):
+                return None
+
+    def play(self, path: Path) -> None:
+        pygame = self._open()
         self.stop()
         try:
             self._mixer.music.load(path)
@@ -106,19 +130,17 @@ class Preview:
             raise PreviewError(f"This file cannot be played:\n{path.name}") from error
         self._path = path
 
-    def loop(self, start: float, end: float) -> None:
-        """Repeats this part of the playing beat, until another one is played or the section is left."""
-        if not self.is_playing:
-            return
-        loaded = self._loaded
+    def loop(self, path: Path, start: float, end: float) -> None:
+        """Repeats this part of a beat, until another one is played or the section is left."""
+        pygame = self._open()
+        loaded = self._loaded if path == self._path else None
         if not loaded:
-            pygame = _load_pygame()
             try:
-                loaded = LoadedBeat(self._mixer, self._path)
+                loaded = LoadedBeat(self._mixer, path)
             except (pygame.error, OSError, MemoryError) as error:
-                raise PreviewError(f"This file cannot be repeated:\n{self._path.name}") from error
+                raise PreviewError(f"This file cannot be repeated:\n{path.name}") from error
             self.stop()
-            self._loaded = loaded
+            self._loaded, self._path = loaded, path
         loaded.play(start, (start, end), self._volume)
 
     def unloop(self) -> None:
@@ -178,8 +200,10 @@ class Preview:
 
     def close(self) -> None:
         self.stop()
-        if self._mixer:
-            self._mixer.quit()
+        with self._measuring:
+            self._closed = True
+            if self._mixer:
+                self._mixer.quit()
 
     def _is_ready(self) -> bool:
         return self._mixer is not None and bool(self._mixer.get_init())

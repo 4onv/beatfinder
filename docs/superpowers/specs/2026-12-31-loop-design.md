@@ -16,4 +16,11 @@
 - Turning Loop off lets the beat play on from there to its end, and clears the section.
 - Another beat clears the section, Loop stays on. Stopping and playing the same beat again also starts with the whole beat. Sections are not saved.
 
+**Added later: waveform and marking without playing**
+- The waveform of the beat in the player replaces the thin progress bar: the playing beat, or the selected one if nothing plays. The window is taller by its height, but never taller than the screen.
+- It is measured in the background, 0.15 s after a beat is selected, so moving through the list stays fast. If a beat cannot be read, the bars are flat and there is no message.
+- The loudest part of each beat reaches the top, so quiet beats are readable too.
+- Dragging with the right button also works on a selected beat that does not play. The section starts at once, without the start of the beat being heard.
+- A left click on a beat that does not play still does nothing.
+
 **Not included:** WAV files jump to full seconds when the progress bar is clicked. That was so before.

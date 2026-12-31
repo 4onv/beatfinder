@@ -260,15 +260,6 @@ class Theme:
         ]})])
         self.style.configure("Horizontal.TScale", background=PANEL)
 
-        self.style.element_create(
-            "Beat.pbar", "image", bar(ACCENT), ("disabled", bar(BORDER)), ("active", bar(ACCENT_LIGHT)),
-            border=(size // 2 - 1, 0), padding=0, sticky="ew",
-        )
-        self.style.layout("Horizontal.TProgressbar", [("Beat.trough", {"sticky": "ew", "children": [
-            ("Beat.pbar", {"side": "left", "sticky": ""}),
-        ]})])
-        self.style.configure("Horizontal.TProgressbar", background=PANEL)
-
 
 def load_theme(window: tk.Misc) -> Theme:
     root = window.nametowidget(".")

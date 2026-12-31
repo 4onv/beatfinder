@@ -11,6 +11,8 @@ import pytest
 from core import app as app_module
 from core.app import App
 from core.preview import PreviewError
+from core.theme import ACCENT, ACCENT_LIGHT
+from core.waveform import Waveform
 
 NOON = 1798455600  # 2026-12-28, midday in Europe
 
@@ -26,6 +28,8 @@ class SilentPreview:
         self.position = 0
         self.section = None
         self.loop_error = None
+        self.waveforms = {}
+        self.asked = []
 
     @property
     def duration(self):
@@ -36,9 +40,14 @@ class SilentPreview:
         if self.section and not self.section[0] <= seconds < self.section[1]:
             self.section = None
 
-    def loop(self, start, end):
+    def waveform(self, path):
+        self.asked.append(path.stem)
+        return self.waveforms.get(path.stem)
+
+    def loop(self, path, start, end):
         if self.loop_error:
             raise self.loop_error
+        self.current = path
         self.section = (start, end)
         self.position = start
 
@@ -1129,12 +1138,12 @@ def test_space_stops_the_beat_after_clicking_the_loop_switch(app):
 
 
 def section_shown(app):
-    """From where to where the strip covers the progress bar, None if it is hidden."""
+    """From where to where the section covers the waveform, None if there is none."""
     app.window.update()
-    if not app.section_mark.winfo_ismapped():
+    if app.progress_bar.itemcget("section", "state") == "hidden":
         return None
-    left, width = app.section_mark.winfo_x(), app.progress_bar.winfo_width()
-    return left / width, (left + app.section_mark.winfo_width()) / width
+    left, _, right, _ = app.progress_bar.coords("section")
+    return left / app.progress_bar.winfo_width(), right / app.progress_bar.winfo_width()
 
 
 def test_right_drag_repeats_whole_bars(hook):
@@ -1180,12 +1189,6 @@ def test_left_click_leaves_the_section_only_outside_of_it(hook, fraction, stays)
     assert hook.loop.get() is True
 
 
-def test_click_on_the_strip_counts_as_a_click_on_the_bar(hook):
-    hook.section_mark.event_generate("<ButtonPress-1>", x=hook.section_mark.winfo_width() // 2, y=1)
-    hook.section_mark.event_generate("<ButtonRelease-1>", x=hook.section_mark.winfo_width() // 2, y=1)
-    assert hook.preview.position == pytest.approx(74.75, abs=1)
-
-
 def test_switching_loop_off_leaves_the_section(hook):
     hook.loop_switch.invoke()
     assert hook.preview.section is None
@@ -1206,12 +1209,156 @@ def test_stopping_hides_the_section(hook):
     assert section_shown(hook) is None
 
 
-def test_right_drag_without_a_playing_beat_does_nothing(app):
+@pytest.fixture
+def seen(app):
+    """The first beat is selected and its waveform is shown, but nothing plays."""
+    app.preview.waveforms = {
+        GAMEBOY: Waveform([0.5, 1.0], 200), GEHT: Waveform([1.0, 0.5], 100)}
+    app.tree.selection_set(app.tree.get_children()[0])
+    wait(app, lambda: app.waveform)
+    return app
+
+
+def bar_heights(app):
+    app.window.update()
+    boxes = [app.progress_bar.coords(bar) for bar in app.progress_bar.bars]
+    return [bottom - top for _, top, _, bottom in boxes]
+
+
+def test_waveform_of_the_selected_beat_is_shown(seen):
+    heights = bar_heights(seen)
+    assert len(heights) > 50
+    assert heights[0] == pytest.approx(heights[-1] / 2, abs=2)
+    assert times(seen) == ("0:00", "3:20")
+    assert seen.preview.played == [] and seen.playing is None
+
+
+def test_waveform_changes_with_the_beat(seen):
+    seen.tree.selection_set(seen.tree.get_children()[1])
+    wait(seen, lambda: seen.waveform and seen.waveform.duration == 100)
+    heights = bar_heights(seen)
+    assert heights[-1] == pytest.approx(heights[0] / 2, abs=2)
+
+
+def test_waveform_of_the_playing_beat_stays_while_others_are_selected(seen):
+    first, second, third = seen.tree.get_children()
+    play_row(seen, first)
+    ctrl_click(seen, second)
+    ctrl_click(seen, third)
+    let_time_pass(seen)
+    assert seen.waveform.duration == 200
+    assert seen.preview.asked == [GAMEBOY]
+
+
+def test_only_the_last_beat_is_loaded_while_moving_through_the_list(app):
+    for row in app.tree.get_children():
+        app.tree.selection_set(row)
+        app.window.update()
+    wait(app, lambda: app.preview.asked)
+    let_time_pass(app)
+    assert app.preview.asked == [LOS]
+
+
+def test_late_waveform_of_another_beat_is_not_shown(seen):
+    first, second, _ = seen.tree.get_children()
+    ready = threading.Event()
+    load = seen.preview.waveform
+
+    def slow(path):
+        waveform = load(path)
+        if path.stem == GEHT:
+            ready.wait(3)
+        return waveform
+
+    seen.preview.waveform = slow
+    seen.tree.selection_set(second)
+    wait(seen, lambda: GEHT in seen.preview.asked)
+    seen.tree.selection_set(first)
+    wait(seen, lambda: seen.waveform)
+    ready.set()
+    let_time_pass(seen)
+    assert seen.waveform.duration == 200
+
+
+def test_beat_without_a_waveform_has_flat_bars(app):
+    play_row(app, app.tree.get_children()[0])
+    let_time_pass(app)
+    assert app.waveform is None
+    assert max(bar_heights(app)) <= 4
+
+
+def test_played_part_is_coloured(app):
+    play_row(app, app.tree.get_children()[0])
+    app.preview.position = 100
+    let_time_pass(app)
+    colours = [app.progress_bar.itemcget(bar, "fill") for bar in app.progress_bar.bars]
+    middle = len(colours) // 2
+    assert set(colours[:middle - 1]) == {ACCENT}
+    assert ACCENT not in colours[middle + 1:]
+
+
+def test_section_is_visible_in_the_loudest_part(seen):
+    seen.preview.waveforms[GAMEBOY] = Waveform([1.0], 200)
+    seen.shown = None
+    seen._update_player()
+    wait(seen, lambda: seen.waveform)
+    right_drag(seen, 0.25, 0.5)
+    bar = seen.progress_bar
+    colours = [bar.itemcget(item, "fill") for item in bar.bars]
+    inside = colours[len(colours) * 3 // 10:len(colours) * 45 // 100]
+    assert set(inside) == {ACCENT_LIGHT}
+    assert ACCENT_LIGHT not in colours[len(colours) * 6 // 10:]
+    assert max(bar_heights(seen)) < bar.winfo_height() * 0.9
+    seen.loop_switch.invoke()
+    assert ACCENT_LIGHT not in [bar.itemcget(item, "fill") for item in bar.bars]
+
+
+def test_section_can_be_marked_before_the_beat_plays(seen):
+    right_drag(seen, 0.25, 0.5)
+    assert seen.playing.name == GAMEBOY and marked(seen) == [GAMEBOY]
+    assert seen.preview.section == pytest.approx((50, 99.5), abs=0.5)
+    assert seen.preview.played == []  # never from the start of the beat
+    assert seen.loop.get() is True
+    assert section_shown(seen) == pytest.approx((0.25, 0.4975), abs=0.01)
+    assert seen.waveform.duration == 200
+
+
+def test_right_click_before_the_beat_plays_does_nothing(seen):
+    mouse(seen, "<ButtonPress-3>", 0.3)
+    mouse(seen, "<ButtonRelease-3>", 0.3)
+    assert seen.playing is None and seen.loop.get() is False
+
+
+def test_choosing_another_beat_while_marking_cancels_the_section(seen):
+    mouse(seen, "<ButtonPress-3>", 0.25)
+    mouse(seen, "<B3-Motion>", 0.5)
+    seen.tree.selection_set(seen.tree.get_children()[1])
+    seen.window.update()
+    assert section_shown(seen) is None
+    mouse(seen, "<ButtonRelease-3>", 0.5)
+    assert seen.playing is None and seen.preview.section is None
+
+
+def test_beat_that_cannot_be_repeated_stays_stopped(seen, errors):
+    seen.preview.loop_error = PreviewError("This file cannot be repeated.")
+    right_drag(seen, 0.25, 0.5)
+    assert errors == ["This file cannot be repeated."]
+    assert seen.playing is None and seen.loop.get() is False
+
+
+def test_right_drag_without_a_waveform_and_a_playing_beat_does_nothing(app):
     app.tree.selection_set(app.tree.get_children()[0])
     right_drag(app, 0.25, 0.5)
     assert app.preview.section is None
     assert section_shown(app) is None
     assert app.loop.get() is False
+
+
+def test_waveform_adapts_to_the_width_of_the_window(seen):
+    before = len(bar_heights(seen))
+    seen.window.geometry("{}x{}".format(*seen.window.minsize()))
+    seen.window.update()
+    assert 50 < len(bar_heights(seen)) < before
 
 
 def test_switching_beats_while_marking_cancels_the_section(app):
