@@ -276,9 +276,11 @@ class App:
             selectmode="extended", displaycolumns=("star", "name", "versions", "bpm", "key", "tags", "folder", "date"),
         )
         self.tree.column("#0", width=line * 2, minwidth=line * 2, stretch=False, anchor="center")
+        # Together they have to fit into the smallest window: Tk widens columns, but never narrows them if they
+        # were too wide from the start, such as on a small screen. Name and folder share the space that is left.
         for column, width, stretch in (
-            ("star", 2, False), ("name", 19, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("tags", 11, False),
-            ("folder", 11, True), ("date", 7, False),
+            ("star", 2, False), ("name", 13, True), ("versions", 3, False), ("bpm", 4, False), ("key", 5, False), ("tags", 11, False),
+            ("folder", 5, True), ("date", 7, False),
         ):
             self.tree.column(column, width=line * width, minwidth=line * min(width, 3), stretch=stretch, anchor="w")
         for column in SORTABLE:
@@ -1162,13 +1164,13 @@ class App:
         self.saving = len(files)
         self._show_selected_count()
         threading.Thread(target=write).start()  # no daemon, so that the ZIP is finished even if the window is closed
-        self.window.after(QUEUE_POLL_MS, lambda: self._collect_zip(target))
+        self.window.after(QUEUE_POLL_MS, self._collect_zip, target)
 
     def _collect_zip(self, target: Path) -> None:
         try:
             error = self.zip_results.get_nowait()
         except queue.Empty:
-            self.window.after(QUEUE_POLL_MS, lambda: self._collect_zip(target))
+            self.window.after(QUEUE_POLL_MS, self._collect_zip, target)
             return
         self.saving = 0
         self._show_selected_count()

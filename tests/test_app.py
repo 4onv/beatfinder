@@ -1959,6 +1959,17 @@ def test_all_columns_fit_into_the_window(app, size):
     assert sum(app.tree.column(column, "width") for column in ("#0", *shown)) <= app.tree.winfo_width()
 
 
+@pytest.mark.parametrize("size", ["default", "smallest"])
+def test_all_columns_fit_if_the_screen_is_too_narrow_for_the_window(tk_root, stick, size):
+    window = tk.Toplevel(tk_root)
+    line = load_theme(tk_root).line
+    window.maxsize(line * 67, line * 60)  # as Windows limits it to the screen, such as 1024 pixels
+    app = App(window, stick, stick / "config.json", SilentPreview())
+    wait(app, lambda: not app.scanning)
+    test_all_columns_fit_into_the_window(app, size)
+    app.close()
+
+
 @pytest.mark.parametrize("modified, expected", [(NOON, "2026-12-28"), (0.0, ""), (-1e11, ""), (1e12, "")])
 def test_impossible_file_dates_are_left_empty(modified, expected):
     assert app_module.format_date(modified) == expected
@@ -2707,6 +2718,17 @@ def test_zip_is_finished_even_if_the_window_is_closed(app, tmp_path, save_as, he
     assert len(zipfile.ZipFile(tmp_path / "x.zip").namelist()) == 3
 
 
+def test_closing_while_a_zip_is_written_leaves_no_timer_that_another_window_could_get(app, tk_root, save_as, held_zip):
+    """Tkinter names a callback after its address and function. A new lambda can get the name of one that is gone."""
+    save_as("x.zip")
+    press(app, "<Control-a>")
+    app.zip_button.invoke()
+    app.close()
+    call = tk_root.tk.call
+    timers = [str(call("after", "info", timer)) for timer in tk_root.tk.splitlist(call("after", "info"))]
+    assert [timer for timer in timers if "<lambda>" in timer] == []
+
+
 @pytest.mark.parametrize("saving", [False, True])
 def test_footer_fits_into_the_smallest_window(app, save_as, held_zip, saving):
     save_as("x.zip")
@@ -2761,15 +2783,18 @@ def let_a_tooltip_open(app):
 
 
 def test_long_name_is_cut_and_a_wider_window_shows_more(app, long_row):
+    smallest = "{}x{}".format(*app.window.minsize())  # a wider one than at the start may not fit on the screen
+    app.window.geometry(smallest)
     app.window.update()
+    wait(app, lambda: not app.fit_job)
     narrow = app.tree.set(long_row, "name")
     assert narrow.endswith("…") and LONG.startswith(narrow[:-1])
-    app.window.geometry(f"{app.line * 85}x{app.line * 40}")
+    app.window.geometry(f"{app.line * 68}x{app.line * 40}")
     wait(app, lambda: len(app.tree.set(long_row, "name")) > len(narrow))
     app.window.update()
     wide = app.tree.set(long_row, "name")
     assert load_theme(app.window).body.measure(wide) <= app.tree.column("name", "width") - 8
-    app.window.geometry(f"{app.line * 68}x{app.line * 40}")
+    app.window.geometry(smallest)
     wait(app, lambda: app.tree.set(long_row, "name") == narrow)
 
 
